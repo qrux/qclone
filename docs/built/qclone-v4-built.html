@@ -25,262 +25,324 @@
 <body>
 
 <h1>qclone v4, as built</h1>
-<p class="meta">2026-10-13 &middot; repo <code>~/proj/qrux/qclone</code> (github.com/qrux/qclone) &middot; not yet released (the
-Homebrew tap still serves 0.1.0) &middot; written by the Claude Code session that built it</p>
+<p class="meta">2026-10-13 &middot; repo <code>~/proj/qrux/qclone</code> (github.com/qrux/qclone) &middot; describes <code>main</code> as of the
+commit that adds this version of the document &middot; not yet released (the Homebrew tap still serves 0.1.0) &middot; written by the Claude
+Code session that built it</p>
 
 <p class="note">This covers what changed after <a href="qclone-v3-built.html">qclone-v3-built.html</a> (code at <code>9cab425</code>,
-documented at <code>4db68a6</code>). Everything in v1 to v3 still holds unless this document says otherwise; in particular v3's
-"stuck room" (flying + min(stuck, 16)) is replaced. As before, there was no spec: the design came out of a conversation with Q on
-2026-10-13, quoted below.</p>
+documented at <code>4db68a6</code>). Everything in v1 to v3 still holds unless this document says otherwise; v3's "stuck room"
+(flying + min(stuck, 16)) is replaced entirely. There was no spec: the design came out of a conversation with Q on 2026-10-13,
+much of it while Q watched qclone run on the real drive, and Q's words are quoted below. Commits, oldest first: <code>0f2ea74</code>
+(regions, slow lane, measured queue), <code>73e62fa</code> and <code>1e919c6</code> (file list order and colors), <code>0da6507</code>
+(speed chart), <code>576f8dd</code> (quarantine as Q defined it), <code>1c2a91d</code> (file list columns).</p>
 
-<div class="note"><p><b>In one line:</b> each 32&nbsp;MiB of a file is a region, judged fresh or slow by its reads. Reads in
-flight never exceed a queue length Q measured at the start. Slow files are quarantined: only R of them (the slow lane, R
-measured, at most Q&nbsp;&minus;&nbsp;4), fewest bytes left first, get reads, one each; the rest are paused. The other
-Q&nbsp;&minus;&nbsp;R slots explore: W flying reads take fresh regions, and with no fresh work, tries probe unknown regions breadth
-first. Only once the whole source is explored and nothing is fresh does slow work fill the queue. Demo on the simulated drive:
-48&nbsp;s in hash order, no errors, byte-identical.</p></div>
+<div class="note"><p><b>In short:</b> each 32&nbsp;MiB of a file is a region, judged fresh or slow by its reads (slow: over 50&nbsp;ms).
+Reads in flight never exceed a queue length Q, measured before copying. Slow files are <b>quarantined</b>: only R of them at a time
+(the slow lane; R measured, at most Q&nbsp;&minus;&nbsp;4), fewest bytes left first, get reads, one each, and keep their place until
+done; the rest are paused. The other Q&nbsp;&minus;&nbsp;R slots <b>explore</b>: W flying reads take fresh regions, and with no fresh
+work, tries probe unknown regions breadth first. Only once the whole source is explored and nothing is fresh does slow work fill
+the queue. On the simulated drive the demo takes 48&nbsp;s (0.1.0: 52&nbsp;s; v2's hash order: 141&nbsp;s), byte-identical.</p></div>
 
 <h2>1. What was asked</h2>
-<p>The v3 design capped stuck reads at 16 beside an uncapped flying number. Q pointed out it couldn't hold: any read can turn
-out stuck, so stuck reads grow past any cap, and on a SATA drive every slot of its 32-command queue can end up holding one.
-The conversation that followed, in Q's words:</p>
+<p>In order, as the conversation went. v3 capped stuck reads at 16 beside an uncapped number of flying reads; Q pointed out that
+any read can turn out stuck, so stuck reads grow past any cap, and on a SATA drive every slot of its 32-command queue can end up
+holding one.</p>
 <ul>
-  <li>"For stuck reads, they go into a room where they can only occupy up to 32 slots. Then, one by one, down to the size of
-      the 'stuck room' (which should be determined by *ACTUALLY* parallel the drive is ...), where the stuck reads manually ...
-      sit in a queue, so that qclone is 'piling them into a queue' rather than NCQ or macOS. This leave room to add new
-      attempts in those freed slots."</li>
-  <li>"But we're assuming drive/enclosure properties. Isn't there some way to get a handle on what the *ACTUAL* values
-      are?"</li>
-  <li>"Briefly above R, but always below (or at) NCQ. Once we reach NCQ = S (stuck readers), then YOU/qclone MANUALLY backs
-      them off ... Those files ... are basically 'quarantined' ... if the ENTIRE DRIVE has been scanned, and literally there
-      are no more fast files/regions, then we give up, and just ride R slots until it finishes."</li>
-  <li>"As long as S &gt; R, then R slots are reserved for slow files/regions/whatever."</li>
-  <li>"Pathologically, if NCQ = R, then we manually set R' = (R - 4), and use R' as the new R, saving 4 slots for fast
-      reads."</li>
-  <li>On starting the backoff at R: "I disagree that we get nothing. It means that macOS/kernel delivers the next
-      command&mdash;which is faster than you doing it&mdash;UNTIL we find a faster one. Once we find faster ones, then we start
-      the quarantine process. Until then, having more slow readers also doesn't hurt."</li>
-  <li>On looking inside big files for fresh stretches: "Do a BFS style descent over regions, then."</li>
-  <li>Q's degraded drive is a SATA SSD in a Thunderbolt&nbsp;4 enclosure.</li>
+  <li><b>A room for slow reads that backs off.</b> "For stuck reads, they go into a room where they can only occupy up to 32 slots.
+      Then, one by one, down to the size of the 'stuck room' (which should be determined by *ACTUALLY* parallel the drive is ...),
+      where the stuck reads manually ... sit in a queue, so that qclone is 'piling them into a queue' rather than NCQ or macOS. This
+      leave room to add new attempts in those freed slots."</li>
+  <li><b>Measure, don't assume.</b> "But we're assuming drive/enclosure properties. Isn't there some way to get a handle on what the
+      *ACTUAL* values are?"</li>
+  <li><b>Quarantine and the end of the run.</b> "Briefly above R, but always below (or at) NCQ. Once we reach NCQ = S (stuck
+      readers), then YOU/qclone MANUALLY backs them off ... Those files ... are basically 'quarantined' ... if the ENTIRE DRIVE has
+      been scanned, and literally there are no more fast files/regions, then we give up, and just ride R slots until it finishes."
+      Then: "as long as S &gt; R, then R slots are reserved for slow files/regions/whatever", and "Pathologically, if NCQ = R, then
+      we manually set R' = (R - 4), and use R' as the new R, saving 4 slots for fast reads."</li>
+  <li><b>Look inside big files.</b> "Do a BFS style descent over regions, then."</li>
+  <li><b>The file list.</b> "sort by % completed. Gives a nice visual correspondence with progress bar"; "for files which are
+      currently 'quarantined' or 'parked behind others in the queue', gray out, and if the file is quarantined after, IDK, 8
+      samples in a row, get sorted at the bottom of the list"; "if a file hits a fast region after being slow, make it green in the
+      file list. If it drop down again, make it gray."</li>
+  <li><b>The speed chart.</b> On a screenshot where most rows were solid fill and the left two thirds were empty: "You're conflating
+      two things: the visual height (display height, in characters), and the scale. The visual height should only ever expand.
+      But, if the scale of the current displayed window changes, the scale on the left should change, and the bars change with
+      it." And: "the LHS of the chart just goes forever unused."</li>
+  <li><b>Quarantine, defined.</b> On a screenshot where 32 slow reads were spread over 64 files at about 3&nbsp;kB/s each: "This is
+      not what I meant by 'quarantine'. Quarantine means that the file is marked&mdash;by qclone&mdash;as 'being slow', and only R
+      lanes get consumed. Suppose R is 4. Then, only 4 files get to queue commands. The rest are 'paused' by qclone. This leaves
+      NCQ - R lanes to explore other files. If those other files get slow, then they also get pushed to the back (and qclone emits
+      no more reads for them). Prioritize (i.e., which R files are chosen out of the quarantine set) based on
+      absolute-bytes-to-completion (not %)." And on when slow work may fill the queue: "the filling only happens if the entire
+      source has been reviewed/explored, and there are NO fast files. As long as there are any files to explore, keep Q - R lanes
+      open."</li>
+  <li><b>The file list's columns.</b> "101 kB/s should read as 101.0 kB/s, so it lines up"; sizes spanning kB, MB and GB: "Choose
+      smallest unit (kB), and then use thousands-separating-commas. Give as much width as will align"; long names: "preserve as
+      much as the dir hierarchy as possible (adding ellipsis toward the last few path components if needed), then some bytes at the
+      start of the name, some bytes at the end of the name."</li>
 </ul>
+<p>Q's degraded drive is a WD Blue 4&nbsp;TB SATA SSD (WDS400T2B0A) in a Thunderbolt&nbsp;4 enclosure. Q noted that this decides
+nothing in the design: the numbers are measured, not taken from the hardware's description.</p>
 
 <h2>2. What was built</h2>
 <table>
   <tr><th>Piece</th><th>Where</th><th>What it does</th></tr>
-  <tr><td>Regions</td><td><code>internal/copier/engine.go</code> (<code>region</code>, <code>startFile</code>, <code>breadthFirst</code>)</td>
-      <td>A file's remaining bytes are cut into 32&nbsp;MiB regions (<code>RegionSize</code>). Each keeps its own state:
-      unknown until a read of it finishes, fresh while its reads take under 50&nbsp;ms, slow (quarantined) while one is stuck
-      or its last one was slow. A region turns fresh again if its reads come back fast. Each region gets a rank in its file's
-      breadth-first descent: start, middle, quarters, eighths.</td></tr>
-  <tr><td>Lanes</td><td><code>pick</code>, <code>nextTry</code>, <code>take</code></td>
-      <td>Every read goes out in a lane: <i>slow</i> (counted as stuck from the start), <i>flying</i> (a fresh region), or
-      <i>try</i> (the first read of an unknown region). In-flight counts are kept per lane. Section 3.1 has the rules.</td></tr>
+  <tr><td>Regions</td><td><code>internal/copier/engine.go</code>: <code>region</code>, <code>startFile</code>, <code>breadthFirst</code></td>
+      <td>What's left of a file is cut into regions of 32&nbsp;MiB (<code>RegionSize</code>), each with its own state: unknown until
+      a read of it finishes, fresh while its reads take 50&nbsp;ms or less, slow while one is stuck or its last one was slow. A slow
+      region whose reads come back fast is fresh again. Each region is ranked in its file's breadth-first descent.</td></tr>
+  <tr><td>Lanes</td><td><code>pick</code>, <code>take</code>, <code>finished</code></td>
+      <td>Every read goes out in a lane: <i>slow</i> (counted as stuck from the start), <i>flying</i> (a fresh region) or
+      <i>try</i> (the first read of an unknown region). In-flight counts are kept per lane, per file and per region.</td></tr>
   <tr><td>Quarantine</td><td><code>laneRegion</code>, <code>file.inLane</code>, <code>Engine.lane</code></td>
-      <td>The R files holding the slow lane's places, fewest bytes left first; every other slow file is paused (3.1).</td></tr>
+      <td>The R files holding the slow lane's places; every other slow file is paused (section 3.3).</td></tr>
+  <tr><td>Exploring</td><td><code>nextTry</code>, <code>maxOpenFiles</code></td>
+      <td>Breadth-first tries across and within files; up to 1,024 files open at once.</td></tr>
   <tr><td>Queue measured</td><td><code>internal/copier/calibrate.go</code></td>
-      <td>Before copying, the dispatcher takes files from the walk and reads 4&nbsp;KiB of each until one comes back fast, then
-      reads scattered 4&nbsp;KiB pieces of it at 1, 2, 4, 8, 12, 16, 24, 32, 48 and 64 at once, 150&nbsp;ms each; Q is the
-      smallest count reaching 95% of the best rate. No fresh data in 5&nbsp;s: Q is 32.</td></tr>
-  <tr><td>Slow-lane tuner</td><td><code>slowTunerConfig</code>, <code>control</code></td>
-      <td>R uses the same tuner as W (steps of 4, 5% bar), judged on the slow lane's reads, with 3&nbsp;s and 20 reads per
-      measurement, 60&nbsp;s between checks, and a ceiling of Q&nbsp;&minus;&nbsp;4. It runs only while R is in force: fresh
-      and slow work both waiting.</td></tr>
-  <tr><td>Tuner</td><td><code>internal/tuner/tuner.go</code></td>
-      <td><code>SetMax</code>, so the ceilings can follow the measured queue.</td></tr>
+      <td>Q, measured before copying on the first fresh file found (section 3.5).</td></tr>
+  <tr><td>Tuners</td><td><code>internal/tuner/tuner.go</code> (<code>SetMax</code>), <code>slowTunerConfig</code>, <code>control</code></td>
+      <td>W (flying reads) and R (the slow lane) use the same tuner: steps of 4, a 5% bar. Their ceilings follow the measured
+      queue.</td></tr>
   <tr><td>Flags</td><td><code>cmd/qclone/main.go</code></td>
-      <td><code>--slow-lane N</code> (fixes R; 0: no slow lane), <code>--queue N</code> (fixes Q), <code>--no-lanes</code>
-      (rclone's way: <code>--readers</code> files at once, one read each, in order). <code>--max-stuck</code> is gone (never
-      released). <code>--fixed</code> freezes W and R.</td></tr>
-  <tr><td>Display</td><td><code>internal/ui/render.go</code>, <code>tui.go</code></td>
-      <td>Three lines where TUNER was: READS (in flight by lane, stuck count, quarantined regions, the queue and how it was
-      found), FLYING (W's tuner), SLOW (R's tuner, or why there's no slow lane). The chart's strip shows reads actually in
-      flight. The summary names W, R, the queue and the most stuck at once.</td></tr>
-  <tr><td>File list</td><td><code>internal/ui/history.go</code> (<code>sortFiles</code>), <code>render.go</code>; <code>Active.Reading</code>,
-      <code>Active.Quarantined</code></td>
-      <td>Q asked: "sort by % completed. Gives a nice visual correspondence with progress bar", and "for files which are
-      currently 'quarantined' or 'parked behind others in the queue', gray out, and if the file is quarantined after, IDK, 8
-      samples in a row, get sorted at the bottom of the list." Built that way: furthest along first (ties: older first);
-      grayed when quarantined (nothing fresh left in it, some of it slow) or with no read in flight; a file quarantined
-      for 8 frames in a row (2&nbsp;s at four frames a second) goes below the rest, in the same order. The header counts the
-      quarantined files. Then: "if a file hits a fast region after being slow, make it green in the file list. If it drop
-      down again, make it gray." A file is green while it has had a slow read and a flying read of it (a fresh region) is
-      in flight, and not quarantined; it's gray again once quarantined. Then, on the columns: "101 kB/s should read as
-      101.0 kB/s, so it lines up", sizes spanning kB, MB and GB should use the smallest unit with thousands commas, and long
-      names should keep the folders and lose the middle of the file name. Rates now always have one decimal with units padded
-      to one width (<code>RateCol</code>); sizes are all kB with commas (<code>KB</code>); both columns are right-aligned to
-      the widest value on screen; paths are shortened by <code>FitPath</code>: folders from the top, the file name's start and
-      end around "...", and folders nearest the name collapse to "..." only when they'd leave the name under 20 columns.</td></tr>
-  <tr><td>Speed chart</td><td><code>internal/ui/history.go</code> (<code>window</code>), <code>render.go</code>
-      (<code>Render</code>, <code>chart</code>, <code>ladder</code>); <code>rate.Meter.Settled</code></td>
-      <td>From Q's screenshot of a real run: most rows were solid fill below 2&nbsp;MB/s, and the left two thirds of the chart
-      were empty. Q: "You're conflating two things: the visual height (display height, in characters), and the scale. The
-      visual height should only ever expand. But, if the scale of the current displayed window changes, the scale on the
-      left should change, and the bars change with it." And: "the LHS of the chart just goes forever unused." Now:
-      <ul>
-        <li>The chart's height (its rows and the readers strip's) only grows during a run; the file list gives up lines
-            instead. Its row count used to change as files came and went, and with the range of its round-number axis.</li>
-        <li>The axis follows the columns on screen, with rows evenly spaced on the log scale from their lowest to highest
-            rate, so every row is in use. Labels are no longer round numbers. A range narrower than 2&times; is widened to
-            2&times;. This replaces v2's scale that only widened.</li>
-        <li>The chart starts at the first second with a rate. Before, it started with the run, so minutes of scanning,
-            skipping unchanged files and measuring the queue were drawn as empty columns.</li>
-        <li>Columns split the copy so far evenly across the width (fractional seconds per column; at most the last 30
-            minutes), instead of steps of 1, 2, 3, 5, 10, 15, 20, 30, 60&nbsp;s that left up to half the width empty after
-            each step.</li>
-        <li>The meter's first readings stay off the chart: until it has more than its 4 minimum completions, its window
-            reaches back to the start of the run and reads low. That was the dip that stretched the axis down to 5k.</li>
-      </ul></td></tr>
-  <tr><td>Tests</td><td><code>internal/copier/lanes_test.go</code> (was <code>stuck_test.go</code>)</td>
-      <td>Section 5.</td></tr>
+      <td><code>--slow-lane N</code> fixes R (0: none); <code>--queue N</code> fixes Q; <code>--no-lanes</code> reads the way rclone
+      does (<code>--readers</code> files at once, one read each, in order), to compare; <code>--fixed</code> freezes W and R. v3's
+      <code>--max-stuck</code> is gone (never released).</td></tr>
+  <tr><td>Display: reads and tuners</td><td><code>internal/ui/render.go</code>, <code>tui.go</code></td>
+      <td>Three lines where TUNER was: READS (in flight by lane, the stuck count, slow regions waiting, the queue and how it was
+      found), FLYING (W's tuner) and SLOW (R's tuner, or why there's no slow lane). The summary names W, R, the queue and the most
+      reads stuck at once.</td></tr>
+  <tr><td>Display: file list</td><td><code>internal/ui/history.go</code> (<code>sortFiles</code>), <code>render.go</code>,
+      <code>format.go</code> (<code>RateCol</code>, <code>KB</code>, <code>FitPath</code>)</td>
+      <td>Section 3.7.</td></tr>
+  <tr><td>Display: speed chart</td><td><code>history.go</code> (<code>window</code>), <code>render.go</code> (<code>Render</code>,
+      <code>chart</code>, <code>ladder</code>); <code>internal/rate/rate.go</code> (<code>Settled</code>)</td>
+      <td>Section 3.8.</td></tr>
+  <tr><td>Diagnostic</td><td><code>internal/copier/diag_test.go</code>, <code>make tuner-diag</code></td>
+      <td>Copies the demo tree through the simulated drive in hash order, dfs order and <code>--no-lanes</code>; prints each run's
+      time, the queue measured, the reads in flight per lane, and both tuners' decisions.</td></tr>
   <tr><td>Makefile, README</td><td></td>
-      <td><code>demo-fixed</code> uses <code>--no-lanes</code>; <code>tuner-diag</code> reports both tuners and the queue.
-      README's section is now "Fresh data flows while old data grinds".</td></tr>
+      <td><code>demo-fixed</code> runs <code>--no-lanes</code>. README: "Fresh data flows while old data grinds", the flags, and
+      the display.</td></tr>
 </table>
 
-<h2>3. Choices made, and why</h2>
+<h2>3. How it works now</h2>
 
-<h3>3.1 What a free reader does (<code>pick</code>)</h3>
-<p>Q's definition, from a screenshot where the first version spread 32 slow reads over 64 files at 3&nbsp;kB/s each: "Quarantine
-means that the file is marked&mdash;by qclone&mdash;as 'being slow', and only R lanes get consumed. Suppose R is 4. Then, only 4
-files get to queue commands. The rest are 'paused' by qclone. This leaves NCQ - R lanes to explore other files. If those other
-files get slow, then they also get pushed to the back (and qclone emits no more reads for them). Prioritize (i.e., which R files
-are chosen out of the quarantine set) based on absolute-bytes-to-completion (not %)." And on filling the queue with slow reads:
-"the filling only happens if the entire source has been reviewed/explored, and there are NO fast files. As long as there are any
-files to explore, keep Q - R lanes open."</p>
+<h3>3.1 Fresh and slow</h3>
+<p>A read in flight longer than 50&nbsp;ms (<code>StuckAfter</code>) is stuck. A healthy SSD reads a 256&nbsp;KiB chunk in about a
+millisecond; old data on a degraded one takes hundreds of milliseconds or seconds; a USB stick or a disk seek stays under 50&nbsp;ms.
+A region is judged by its reads; data written together sits together and ages together, so one read is a good guess for a region,
+while a big file (a disk image, a database) can hold old and fresh regions side by side. A file whose reads have ever been slow is
+remembered, for the display's green (3.7).</p>
+
+<h3>3.2 What a free reader does (<code>pick</code>)</h3>
 <ol>
-  <li><b>The slow lane</b> (<code>laneRegion</code>): R quarantined files hold places, chosen by fewest bytes left to copy, and
-      each keeps its place until its slow work is done. Each gets one read at a time; only when fewer than R files have slow work
-      does one get more, so the lane stays full. Every other slow file is paused.</li>
-  <li><b>Flying reads:</b> while fewer than W are out, a fresh region's next chunk. While fresh work waits, nothing else goes
-      out ahead of it.</li>
-  <li><b>Tries,</b> only when there's no fresh work: the untried region of lowest rank across open files (every open file's
-      start, then a new file's, then the next level down: middles, quarters, ...). One try per region at a time. A try that turns
-      out slow finishes its read; its file joins the quarantine.</li>
+  <li><b>The slow lane:</b> while fewer than R slow-lane reads are out, the next slow chunk of a file in the lane (3.3). These R
+      slots are kept for slow work whenever there is any.</li>
+  <li><b>Flying reads:</b> while fewer than W are out, a fresh region's next chunk. While fresh work waits, nothing else goes out
+      ahead of it.</li>
+  <li><b>Tries,</b> only when there's no fresh work: the untried region of lowest rank across all open files. Ranks follow a
+      breadth-first descent of each file: its start, its middle, its quarters, its eighths. So every open file's first region comes
+      first, then a new file's, then the next level down. One try per region at a time.</li>
 </ol>
 <p>Flying reads and tries share the Q&nbsp;&minus;&nbsp;R slots the lane doesn't keep (all Q when there's no slow work), and keep
-them while anything is left to explore. Only once the walk has ended, every region has been tried and nothing is fresh does the
-lane grow to Q files and slow work fill every slot. With no slow lane (R&nbsp;=&nbsp;0, a queue of 4 or less), slow work fills
-the slots whenever there's nothing else to do, so it can't wait forever.</p>
+them while anything in the source is left to explore, even when there's nothing to try that moment. A try that turns out slow
+finishes its read (no read is ever canceled), and its file joins the quarantine. Only once the walk has ended, every region has been
+tried, no try is out and nothing is fresh does the lane grow to Q files and slow work fill the queue, to the end. With no slow lane
+(R&nbsp;=&nbsp;0, a queue of 4 or less), slow work fills the slots whenever there's nothing else to do, so it can't wait forever.</p>
 
-<h3>3.2 Slow work fills the queue only at the end</h3>
-<p>A first version filled every free slot with slow reads whenever nothing fresh was known, reading Q's earlier "until we find
-a faster one, more slow readers doesn't hurt" too broadly; Q's screenshot showed the result, 32 reads spread over 64 files. A
-second version took the fill out entirely. The rule now is Q's: fill only once everything has been explored. A test caught one
-more gap on the way: a fill triggered while fresh files' first reads were out but not yet back, which held the slow file at 15
-reads just before fresh data arrived; the fill now waits for no tries to be out.</p>
-
-<h3>3.3 The ceilings</h3>
+<h3>3.3 Quarantine (<code>laneRegion</code>)</h3>
 <ul>
-  <li><b>Q</b> caps everything in flight. The gate admits Q workers; the pool has 256.</li>
-  <li><b>R &le; Q &minus; 4</b>, Q's rule for the pathological case, applied always: at least 4 slots are left for fresh reads.
-      A queue of 4 or less has no slow lane; slow regions are then read only when nothing fresh is left (rule 4).</li>
-  <li><b>W &le; Q.</b> No other ceiling; the tuner stops where more stops paying.</li>
-  <li><b>Open files &le; 1,024</b> (two descriptors each): exploring opens files, and each one found slow stays open, paused.
-      A first cap of 2Q (64) stopped exploring long before the source was explored, which is where Q's real run sat: 64 files
-      open, all quarantined. Past 1,024 open files, exploring waits for the lane to finish some.</li>
+  <li>The lane holds up to R slow files, chosen by <b>fewest bytes left to copy</b> (absolute bytes, as Q asked, not percent).</li>
+  <li>A file keeps its place until it has no slow work left, so files get finished rather than all read a little. A smaller file
+      found slow later waits for the next free place; nothing is preempted.</li>
+  <li>Each file in the lane gets <b>one read at a time</b>. Only when fewer than R files have slow work does one get more, so the
+      lane stays full when little slow work is left.</li>
+  <li>Every other slow file is <b>paused</b>: no reads go out for it. A paused file stays open (its source and its part file),
+      which is what the 1,024-file cap is for.</li>
+  <li>When R shrinks (measured lower, or the end-of-run fill ending because fresh data turned up), the files nearest done keep
+      their places.</li>
 </ul>
 
-<h3>3.4 Why measure Q this way</h3>
-<p>The number that matters is how many commands the whole path really works on at once: macOS, the enclosure's bridge, the
-link and the drive. A reported queue length can't show a bridge that takes fewer or passes commands on one at a time; a
-measurement covers every layer. Small reads show it best: SATA SSD spec sheets typically list around 10k random 4&nbsp;KiB reads
-a second with 1 in flight and 90&ndash;100k with 32, so the rate climbs to the real limit and stops. 256&nbsp;KiB chunks would
-saturate the link long before the queue. Calibration runs before any copying, so nothing else is in flight; it reads at most
-64&nbsp;MiB of the chosen file, scattered, so the drive's own cache can't flatter it.</p>
-
-<h3>3.5 Regions, not a look-ahead</h3>
-<p>The look-ahead inside quarantined big files that was discussed became regions: every 32&nbsp;MiB is judged on its own, and
-tries descend breadth first. A big file with an old stretch and fresh ones gets the fresh ones read in the flying slots while
-the old one grinds in the slow lane (<code>TestRegionsAreJudgedApart</code>).</p>
-
-<h2>4. Where the build departs from the request</h2>
+<h3>3.4 The ceilings</h3>
 <ul>
-  <li><b>The end rides the full queue, not R.</b> Q first said "ride R slots until it finishes", then that more slow readers
-      don't hurt until something fresh turns up. With nothing fresh left, rule 4 fills the queue.</li>
-  <li><b>The reported queue length isn't read.</b> Only the measurement is used. The IOKit property name for a drive behind a
-      Thunderbolt enclosure is unknown; the <code>ioreg</code> check handed to Q (filtered for queue-related properties) hasn't
-      been run yet.</li>
-  <li><b>Regions</b> stand in for the look-ahead (3.5), and tries are breadth first across files as well as within them.</li>
+  <li><b>Q</b> caps everything in flight: the gate admits Q workers out of a pool of 256.</li>
+  <li><b>R &le; Q &minus; 4</b>: Q's rule for the pathological case, applied always, so at least 4 slots are left for fresh reads.</li>
+  <li><b>W &le; Q</b>, otherwise unlimited: the tuner stops where more stops paying. With steps of 4 and a 5% bar, even perfect
+      scaling stops at 80.</li>
+  <li><b>Open files &le; 1,024</b> (two descriptors each). Exploring opens files, and each one found slow stays open, paused. Past
+      1,024, exploring waits until the lane finishes some.</li>
 </ul>
 
-<h2>5. What was verified, and how</h2>
+<h3>3.5 Measuring the queue (<code>calibrate.go</code>)</h3>
+<p>Before copying, the dispatcher takes files from the walk (opening them for the copy as usual) and reads the first 4&nbsp;KiB of
+each until one comes back within 50&nbsp;ms. On that file it reads 4&nbsp;KiB pieces scattered over its first 64&nbsp;MiB at 1, 2, 4,
+8, 12, 16, 24, 32, 48 and 64 at once, 150&nbsp;ms each, nothing else in flight; Q is the smallest count that reaches 95% of the best
+rate. Small reads show the path's real concurrency because a SATA SSD's small-read rate keeps climbing up to its queue (spec sheets:
+about 10k 4&nbsp;KiB reads a second with 1 in flight, 90&ndash;100k with 32), while 256&nbsp;KiB chunks saturate the link first. A
+measurement covers every layer at once (macOS, the enclosure's bridge, the link, the drive); a reported queue length can't show a
+bridge that takes fewer or passes commands on one at a time. With no fresh data within 5&nbsp;s, Q is 32 and the display says "not
+measured".</p>
+
+<h3>3.6 The tuners</h3>
+<ul>
+  <li><b>W</b> (flying reads) is judged only on flying reads that never got stuck: they all read fresh data at about the same
+      speed, so a before-and-after comparison holds. It starts at 4 and adds 4 while each step is at least 5% faster; every
+      30&nbsp;s it tries 4 more and 4 fewer and moves only for a 5% gain. A measurement needs 1&nbsp;s and 20 reads.</li>
+  <li><b>R</b> (the slow lane) is judged on the slow lane's reads, the same way, while there's slow work and the queue isn't being
+      filled at the end. Slow reads finish in lumps seconds apart, so a measurement needs 3&nbsp;s and 20 reads, and checks come
+      every 60&nbsp;s.</li>
+  <li>Either tuner holds ("starved") when its lane can't be kept busy, or when less than 10&nbsp;s of work is left.</li>
+</ul>
+
+<h3>3.7 The file list</h3>
+<ul>
+  <li><b>Order:</b> furthest along first, so the bars step down (ties: the older file first). A file quarantined (paused) for 8
+      frames in a row, 2&nbsp;s at four frames a second, goes below the rest, in the same order, and comes back up when it leaves
+      quarantine.</li>
+  <li><b>Color:</b> gray when paused in quarantine, or when no read of it is in flight (parked); green when it has had slow reads
+      and a fresh region of it is being read, until it's quarantined again; otherwise normal, which includes the files in the slow
+      lane. The header counts the quarantined files.</li>
+  <li><b>Columns:</b> rates always have one decimal, with units padded to one width ("101.0 kB/s", "&nbsp;&nbsp;6.9 kB/s",
+      "&nbsp;&nbsp;1.3 MB/s"), so the decimal points line up; sizes are all kB with thousands commas ("1,020,000 kB of 1,880,000
+      kB"); both columns are right-aligned to the widest value on screen.</li>
+  <li><b>Long paths</b> (<code>FitPath</code>): the folders stay from the top, and the file name loses its middle, keeping its start
+      and its end with the extension around "...". Only when the folders would leave the name under 20 columns do the ones nearest
+      the name collapse into one "...".</li>
+</ul>
+
+<h3>3.8 The speed chart</h3>
+<ul>
+  <li><b>Height only grows</b> during a run: the chart keeps the most rows it has had, and the file list gives up lines instead
+      (down to one). Its height used to change as files came and went, and with the range of its round-number axis.</li>
+  <li><b>The axis follows the columns on screen:</b> rows evenly spaced on the log scale from the visible low to the visible high,
+      so every row shows data. Labels are no longer round numbers ("27M", "4.5M"). A range under 2&times; is widened to 2&times;.
+      This replaces v2's scale that only widened.</li>
+  <li><b>It starts at the first byte copied:</b> time spent scanning, skipping unchanged files or measuring the queue isn't drawn.
+      Q's rerun spent minutes skipping 135,794 unchanged files first, which used to show as the empty left two thirds.</li>
+  <li><b>Columns split the copy so far evenly</b> across the width, at most the last 30 minutes (fractional seconds per column;
+      a second straddling two columns counts in each by its share). Before, seconds per column stepped through 1, 2, 3, 5, 10, 15,
+      20, 30, 60&nbsp;s, leaving up to half the width empty after each step.</li>
+  <li><b>The meter's warm-up stays off the chart:</b> until the rate meter has more than its 4 minimum completions, its window
+      reaches back to the start of the run and reads low (<code>rate.Meter.Settled</code>). That was the 10&nbsp;kB/s dip that
+      stretched the axis down to 5k.</li>
+</ul>
+
+<h2>4. How the design got here (wrong turns, for whoever builds on this)</h2>
+<ul>
+  <li><b>Filling the queue with slow reads.</b> A first version filled every free slot with slow reads whenever nothing fresh was
+      known, reading Q's "until we find a faster one ... having more slow readers also doesn't hurt" too broadly. The real run showed
+      the result: 32 reads spread over 64 files at about 3&nbsp;kB/s each. Q's rule, now built: fill only once everything has been
+      explored.</li>
+  <li><b>A try still out might be fresh.</b> Along the way, a test caught that fill firing in the instant fresh files' first reads
+      were out but not yet back: the slow file jumped to 15 reads right before fresh data arrived. That fix became moot when the fill
+      moved to the end of the run.</li>
+  <li><b>The open-file cap.</b> A first cap of 2Q (64) stopped exploring long before the source was explored. Q's run sat there: 64
+      files open, all quarantined, nothing left it was allowed to try.</li>
+  <li><b>Round-number axis.</b> A fixed chart height with 1-2-5 labels can only be filled by padding rows, which is the waste Q
+      pointed at; the axis is now spaced evenly instead.</li>
+</ul>
+
+<h2>5. Where the build departs from the request</h2>
+<ul>
+  <li><b>The end of the run fills the queue,</b> rather than "ride R slots until it finishes": Q's later "the filling only happens
+      if the entire source has been reviewed/explored" says fill.</li>
+  <li><b>Regions stand in for the look-ahead</b> inside big files, and tries are breadth first across files as well as within
+      them.</li>
+  <li><b>The reported queue length isn't read,</b> only measured; and the lane counts reads, not drive commands (7.1).</li>
+  <li><b>Reads to slow files count as stuck from the start,</b> and <b>a file with no finished read gets one try at a time</b>:
+      neither was asked for; both keep a slow file from swallowing the other slots before it's found out.</li>
+</ul>
+
+<h2>6. What the real drive showed</h2>
+<p>From Q's screenshots of runs on the WD Blue (copying about 300&nbsp;GB in about 20,000 files, with about 135,000 unchanged files
+skipped first). These came from earlier builds of this revision; the quarantine of 3.3 hasn't run on the drive yet.</p>
+<ul>
+  <li><b>Old data reads at 2&ndash;6&nbsp;MB/s.</b> 2.22&nbsp;MB/s with 32 reads in flight at first, later 3.35, 3.92 and 6.17&nbsp;MB/s
+      as the run moved through the data. That's about what rclone got.</li>
+  <li><b>Each 256&nbsp;KiB read reaches the drive as about 4 commands.</b> The drive reported 35 commands a second at 2.22&nbsp;MB/s,
+      and 97 at 6.17&nbsp;MB/s: about 64&nbsp;KiB each. Something on the path, most likely the enclosure's bridge, caps transfers at
+      64&nbsp;KiB, and macOS splits each read. So qclone's 32 reads were up to about 128 commands; IOKit showed 46.8, then 85.1,
+      commands outstanding on average, against the drive's 32 slots, each taking 1.1&ndash;1.6&nbsp;s mostly waiting in line.</li>
+  <li><b>The queue wasn't measured:</b> every file tried in the first 5&nbsp;s was old, so Q was 32 by default.</li>
+  <li><b>Fresh data exists on the drive.</b> One stretch of fresh reads lasted long enough for the flying tuner to test 4
+      &rarr; 8; the chart showed a 5-second column around 20&ndash;25&nbsp;MB/s, with a 32.1&nbsp;MB/s peak. The test came out &minus;58%:
+      adding 4 flying reads made fresh data much slower. That fits the command splitting: 4 slow + 8 flying reads is about 48
+      commands, past the drive's 32 slots, and the extra ones wait in macOS behind old-data commands taking over a second each.</li>
+</ul>
+
+<h2>7. What was verified, and how</h2>
 <ul>
   <li><b><code>make test</code></b>: <code>go vet</code>, then 72 tests with the race detector, all passing (the diagnostic is
-      skipped by design). New:
+      skipped by design). New in this revision:
     <ul>
-      <li><code>TestFreshFilesGoByTheSlowLane</code>: a slow file (200&nbsp;ms reads, served in parallel) and 16 fresh files
-          (10&nbsp;ms reads); W 4, R 4, Q 16. While fresh work remained, the slow file had at most 5 reads at once (its lane of 4
-          plus the try); all 64 fresh chunks were done before it was half done; afterwards it filled the queue (16 at once).</li>
-      <li><code>TestSlowBacksOffWhenFreshTurnsUp</code>: 20 old files, then 16 fresh ones the walk reaches later; Q 8, R 4.
-          Before anything fresh, reads in flight reached 8 and never more; from 250&nbsp;ms after the first fresh read until the
-          fresh work ran out (about 400&nbsp;ms), slow reads stayed at 4 or fewer.</li>
-      <li><code>TestRegionsAreJudgedApart</code>: one file of 8 regions, 2 of them old; all 24 fresh chunks were done before
-          the old regions were half read.</li>
-      <li><code>TestNoLanesReadsLikeRclone</code>: one read per file, at most 4 in all.</li>
-      <li><code>TestBreadthFirst</code>: the descent order, and every index exactly once for 0 to 199.</li>
-      <li><code>TestFileListOrder</code>: order by progress, graying, sinking after 8 frames, and rising again when a file
-          leaves quarantine, green for a recovered file and gray again when it drops back.
-          <code>TestSnapshotMarksQuarantinedFiles</code>: in a real run the slow file is reported quarantined and the fresh ones
-          never are. <code>TestSnapshotMarksRecoveredFiles</code>: a file with an old first region is reported recovered while
-          its fresh regions are read.</li>
-      <li><code>TestChartHeightOnlyGrows</code>, <code>TestChartScaleFollowsTheWindow</code> (replacing v2's
-          <code>TestChartScaleOnlyWidens</code>), <code>TestChartFillsItsWidth</code> (10 minutes of scanning, then 5 of
-          copying: every column in use), <code>TestLadder</code> (even log spacing), and <code>TestSettled</code> for the
-          meter.</li>
-      <li><code>TestLanePicksFewestBytesLeft</code>: the lane's choice, without timing: fewest bytes left first, one read
-          each, a file kept until its slow work is done, a lone file given more reads.
-          <code>TestQuarantineThenFill</code>: 12 old files, a lane of 1, a queue of 5: at most 1 slow-lane read at a time
-          while exploring, 5 once everything was explored.</li>
-      <li><code>TestQueueMeasured</code>: a stand-in drive that serves 8 reads at a time measures as 8.
-          <code>TestQueueNotMeasuredWithoutFreshData</code>: all-slow data leaves Q at 32.</li>
+      <li>Lanes and quarantine: <code>TestFreshFilesGoByTheSlowLane</code> (a slow file holds the lane's 4 slots, plus the try that
+          found it, while 16 fresh files go by, and fills the queue only at the end), <code>TestSlowBacksOffWhenFreshTurnsUp</code>
+          (never past Q; slow reads at 4 or fewer while fresh work lasts), <code>TestLanePicksFewestBytesLeft</code> (the lane's
+          choice, without timing), <code>TestQuarantineThenFill</code> (12 old files, a lane of 1, a queue of 5: at most 1 slow-lane
+          read at a time while exploring, 5 once everything was explored), <code>TestRegionsAreJudgedApart</code>,
+          <code>TestBreadthFirst</code>, <code>TestNoLanesReadsLikeRclone</code>.</li>
+      <li>The queue: <code>TestQueueMeasured</code> (a stand-in drive serving 8 reads at a time measures as 8),
+          <code>TestQueueNotMeasuredWithoutFreshData</code>.</li>
+      <li>What the display is told: <code>TestSnapshotMarksQuarantinedFiles</code>, <code>TestSnapshotMarksRecoveredFiles</code>.</li>
+      <li>The file list: <code>TestFileListOrder</code> (order, gray, green, sinking after 8 frames, rising again),
+          <code>TestFileListColumnsLineUp</code>, <code>TestRateColLinesUp</code>, <code>TestKB</code>, <code>TestFitPath</code>
+          (including every width from 0 to 89 for awkward paths).</li>
+      <li>The chart: <code>TestChartHeightOnlyGrows</code>, <code>TestChartScaleFollowsTheWindow</code> (replacing v2's
+          <code>TestChartScaleOnlyWidens</code>), <code>TestChartFillsItsWidth</code> (10 minutes of scanning, then 5 of copying:
+          every column used), <code>TestLadder</code>, and <code>TestSettled</code> for the meter.</li>
+      <li>The tuner: steps of 4 (<code>TestClimbsFourAtATimeWhileItPays</code>, <code>TestRechecksBothWays</code>), no ceiling at
+          32 (<code>TestNoFixedCeiling</code>), and v3's others.</li>
     </ul></li>
   <li><b>The built binary on the demo tree</b> (972&nbsp;MB, 362 files, <code>--simulate degraded --plain</code>): 48&nbsp;s, no
       errors, <code>diff -r</code> finds no difference.</li>
-  <li><b><code>make tuner-diag</code></b>:
+  <li><b><code>make tuner-diag</code></b>, after the quarantine change:
     <table>
       <tr><th>Run</th><th>Time</th><th>Queue</th><th>On average in flight</th><th>Most stuck</th></tr>
       <tr><td>hash order</td><td>48&nbsp;s</td><td>16, measured</td><td>14.5 slow, 0.9 trying</td><td>16</td></tr>
       <tr><td>dfs order</td><td>48&nbsp;s</td><td>24, measured</td><td>21.9 slow, 1.2 trying</td><td>24</td></tr>
       <tr><td><code>--no-lanes</code> (4 files, one 1&nbsp;MiB read each)</td><td>258&nbsp;s</td><td>4, set</td><td>2.3 flying</td><td>4</td></tr>
     </table>
-    Stuck reads never exceeded the queue. v3 took 46&nbsp;s; the 2&nbsp;s difference is mostly calibration. Neither tuner moved:
-    on this simulator nothing stays fresh (7.1), so W has nothing to measure and R is never in force. <code>--no-lanes</code>
-    is v2's comparison shape (one read per file); v3's diagnostic used a looser one (4 reads anywhere, 151&nbsp;s), so the two
-    times aren't comparable.</li>
+    Stuck reads never exceeded the queue. The simulator's files are all explored within seconds, then slow work fills the queue,
+    so these numbers mostly test the end-of-run fill. Neither tuner moved (7.3).</li>
+  <li><b>Display</b>: frames from simulated copies checked by eye, and a rendered sample of the file list with real-world numbers
+      and a long name.</li>
 </ul>
 
-<h2>6. Concerns and open issues</h2>
+<h2>8. Open issues and next steps</h2>
 
-<h3>6.1 The simulator still can't show lanes helping</h3>
-<p>Its single shared queue makes every fresh read wait behind slow ones, so almost everything counts as stuck, and fresh
-regions rarely stay fresh. The engine tests show the lanes with stand-in timings; the real drive, or a simulator variant with
-separate slow and fresh resources, is still needed to show them on a drive model.</p>
+<h3>8.1 Count commands, not reads (proposed, waiting on Q)</h3>
+<p>On Q's drive one read is about four commands (section 6), so Q, R and W count the wrong unit there: "32 in flight" overfills the
+drive's 32 slots and pushes commands into macOS, where fresh ones wait behind old ones. The proposal: read the largest transfer
+macOS sends to the source drive (it's in IOKit) and make chunks that size (64&nbsp;KiB here), so one read is one command. Not built
+yet.</p>
 
-<h3>6.2 R is measured only in mixed stretches</h3>
-<p>R is tuned only while fresh and slow work are both waiting, and its measurements need about 3&nbsp;s and 20 slow reads each.
-Mixed stretches shorter than that leave R at 4. On the simulator it never moved.</p>
+<h3>8.2 Does the drive do old reads one at a time?</h3>
+<p>Not answered yet. A run with <code>--queue 8</code> on the same data would: the same MB/s with "time per read" dropping to about
+a quarter means one at a time, and that more in flight only adds waiting. R's tuner should find the same answer on its own now
+that it runs whenever there's slow work.</p>
 
-<h3>6.3 The queue measurement varies</h3>
-<p>The two diagnostic runs measured 16 and 24 on the same simulated drive: past its real limit (about 14 there), rates at
-higher counts sit near the 95% line, and noise decides. A margin either way changes little, since slots past the real limit
-just wait. It's measured once, at the start, on the first fresh file found within 5&nbsp;s.</p>
+<h3>8.3 The simulator can't show the lanes helping</h3>
+<p>It serves every read through one shared queue, so fresh reads wait behind slow ones and count as slow too; nothing stays fresh,
+and neither tuner moves. The engine tests show the lanes with stand-in timings; a simulator with separate slow and fresh resources
+(proposed since v2) would show them on a drive model. Its 32&nbsp;MiB regions also match qclone's region size exactly, which flatters
+region detection.</p>
 
-<h3>6.4 The region size matches the simulator's</h3>
-<p>qclone's regions and the simulator's old/fresh regions are both 32&nbsp;MiB, which flatters region detection in simulation.
-On a real drive, ages don't follow 32&nbsp;MiB boundaries; a region that straddles one turns slow at its first old chunk and
-fresh again when reads come back fast.</p>
-
-<h3>6.5 Not yet done</h3>
+<h3>8.4 Smaller things</h3>
 <ul>
-  <li>No run on the real drive (SATA SSD, Thunderbolt&nbsp;4 enclosure). It will show the measured queue, whether R climbs,
-      and whether fresh regions stay fresh beside slow reads.</li>
-  <li>The <code>ioreg</code> check of what macOS reports for the enclosure.</li>
-  <li>No 0.2.0 release.</li>
+  <li><b>The queue measurement varies:</b> 16 and 24 on the same simulated drive (above its real limit, rates at higher counts sit
+      near the 95% line). It runs once, at the start, and only if fresh data turns up within 5&nbsp;s.</li>
+  <li><b>Paused files stay open.</b> With more than 1,024 old files, exploring waits for the lane to finish some. Closing paused
+      files and reopening them from their maps when their turn comes would remove the cap; not built.</li>
+  <li><b>No reported queue length</b> is shown beside the measured one; what macOS reports for the Thunderbolt enclosure is still
+      unknown.</li>
+  <li><b>No 0.2.0 release.</b> <code>make release VERSION=0.2.0</code> would publish one. main is 6 commits ahead of GitHub with
+      this document.</li>
 </ul>
 
-<h2>7. Assets</h2>
+<h2>9. Assets</h2>
 <ul>
   <li><code>docs/built/qclone-v3-built.html</code>: the previous revision's as-built.</li>
+  <li><code>probe/old-tuner-rule/</code>: the models behind v3's account of why the v2 tuner failed.</li>
 </ul>
 
 </body>
