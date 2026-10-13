@@ -7,9 +7,17 @@
 // the drive). So n reads in flight deliver about min(n * OpRate, Bandwidth):
 // more reads help until the drive saturates, which is the question qclone's
 // tuner has to answer by measurement on a real drive.
+//
+// The bridged drive adds what a real path has in front of the drive: macOS
+// cuts each read into commands of at most MaxTransfer bytes; the drive works
+// on Slots commands at once and the rest wait in the host's queue, first come
+// first served; and inside the drive, old and fresh data are served apart, so
+// a fresh command that reaches the drive isn't held up by old ones, while one
+// still waiting in the host's queue is.
 package sim
 
 import (
+	"container/heap"
 	"hash/fnv"
 	"io"
 	"path/filepath"
@@ -37,6 +45,10 @@ type Profile struct {
 
 	BadEvery  int           // in slow regions, about one 4 KiB sector in this many can't be read (0: none)
 	FailDelay time.Duration // how long a read that hits one takes to fail
+
+	MaxTransfer int64 // the most bytes one command carries; a read is cut into commands this size (0: one command)
+	Slots       int   // commands the drive works on at once; the rest wait in the host's queue (0: no limit)
+	Apart       bool  // old and fresh data have bandwidth of their own inside the drive
 }
 
 // Degraded is the case qclone was built for: about 2 MB/s in old regions at rclone's
@@ -62,6 +74,23 @@ func Failing() Profile {
 	return p
 }
 
+// Bridged is a degraded SATA SSD behind a bridge, the shape of the drive v4
+// ran on: reads cut into 64 KiB commands, 32 commands in the drive at once,
+// old data at about 4 MB/s in all and never under 60 ms a command, fresh data
+// at 400 MB/s, and the two served apart inside the drive.
+func Bridged() Profile {
+	return Profile{
+		Fast:        Region{OpRate: 300e6, Bandwidth: 400e6, Overhead: 150 * time.Microsecond},
+		Slow:        Region{OpRate: 4e6, Bandwidth: 4e6, Overhead: 60 * time.Millisecond},
+		RegionSize:  32 << 20,
+		SlowShare:   0.3,
+		OldMarker:   "old",
+		MaxTransfer: 64 << 10,
+		Slots:       32,
+		Apart:       true,
+	}
+}
+
 // badSector says whether the 4 KiB sector at index i of the file named key is unreadable.
 func (p Profile) badSector(key string, size, i int64) bool {
 	if p.BadEvery <= 0 || p.RegionFor(key, size, i*4096) != p.Slow {
@@ -80,23 +109,69 @@ func (p Profile) badSector(key string, size, i int64) bool {
 
 // Model is the drive's queue in virtual time.
 type Model struct {
-	mu   sync.Mutex
-	free time.Duration // when the bandwidth server is next idle
+	mu    sync.Mutex
+	free  [2]time.Duration // when each bandwidth server is next idle: [0] all data, or fresh when served apart; [1] old, apart
+	slots durations        // when each of the drive's busy command slots is next free (a heap, at most Profile.Slots)
+	admit time.Duration    // when the last command got into the drive: the host's queue is first come, first served
 }
 
-// Schedule returns when a read of n bytes in region r, issued at start, ends.
-func (m *Model) Schedule(start time.Duration, r Region, n int) time.Duration {
+// read returns when a read of n bytes in region r, issued at start, ends:
+// cut into commands of p.MaxTransfer, all issued at once, it ends with its
+// last one.
+func (m *Model) read(p Profile, start time.Duration, r Region, n int) time.Duration {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.free < start {
-		m.free = start
+	end := start
+	for left := n; ; {
+		k := left
+		if p.MaxTransfer > 0 && int64(k) > p.MaxTransfer {
+			k = int(p.MaxTransfer)
+		}
+		end = max(end, m.command(p, start, r, k))
+		if left -= k; left <= 0 {
+			return end
+		}
 	}
-	m.free += secs(float64(n) / r.Bandwidth)
-	end := start + r.Overhead + secs(float64(n)/r.OpRate)
-	if m.free > end {
-		end = m.free
+}
+
+// command schedules one command; the caller holds m.mu.
+func (m *Model) command(p Profile, start time.Duration, r Region, n int) time.Duration {
+	if p.Slots > 0 {
+		start = max(start, m.admit)
+		if len(m.slots) >= p.Slots {
+			start = max(start, m.slots[0])
+		}
+		m.admit = start
+	}
+	k := 0
+	if p.Apart && r == p.Slow {
+		k = 1
+	}
+	m.free[k] = max(m.free[k], start) + secs(float64(n)/r.Bandwidth)
+	end := max(start+r.Overhead+secs(float64(n)/r.OpRate), m.free[k])
+	if p.Slots > 0 {
+		if len(m.slots) >= p.Slots {
+			m.slots[0] = end
+			heap.Fix(&m.slots, 0)
+		} else {
+			heap.Push(&m.slots, end)
+		}
 	}
 	return end
+}
+
+// durations is a min-heap.
+type durations []time.Duration
+
+func (h durations) Len() int            { return len(h) }
+func (h durations) Less(i, j int) bool  { return h[i] < h[j] }
+func (h durations) Swap(i, j int)       { h[i], h[j] = h[j], h[i] }
+func (h *durations) Push(x interface{}) { *h = append(*h, x.(time.Duration)) }
+func (h *durations) Pop() interface{} {
+	old := *h
+	x := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return x
 }
 
 func secs(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
@@ -155,7 +230,7 @@ func (d *Device) ReadAt(key string, size int64, f io.ReaderAt, buf []byte, off i
 	}
 	r := d.p.RegionFor(key, size, off)
 	issued := time.Now()
-	end := d.m.Schedule(issued.Sub(d.start), r, len(buf))
+	end := d.m.read(d.p, issued.Sub(d.start), r, len(buf))
 	n, err := f.ReadAt(buf, off)
 	if wait := time.Until(d.start.Add(end)); wait > 0 {
 		time.Sleep(wait)
@@ -163,15 +238,19 @@ func (d *Device) ReadAt(key string, size int64, f io.ReaderAt, buf []byte, off i
 	took := time.Since(issued)
 	d.mu.Lock()
 	d.stats.ReadBytes += uint64(n)
-	d.stats.ReadOps++
-	d.stats.ReadTime += took
+	ops := 1
+	if t := d.p.MaxTransfer; t > 0 && n > 0 {
+		ops = int((int64(n) + t - 1) / t)
+	}
+	d.stats.ReadOps += uint64(ops)
+	d.stats.ReadTime += took * time.Duration(ops)
 	d.mu.Unlock()
 	return n, err
 }
 
 // Info implements devstat.Source.
 func (d *Device) Info() devstat.Info {
-	return devstat.Info{Name: "sim0", Model: "simulated degraded SSD", Interconnect: "simulated", Medium: "Solid State", Simulated: true}
+	return devstat.Info{Name: "sim0", Model: "simulated degraded SSD", Interconnect: "simulated", Medium: "Solid State", MaxRead: d.p.MaxTransfer, Simulated: true}
 }
 
 // Stats implements devstat.Source.

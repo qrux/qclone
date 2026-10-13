@@ -35,19 +35,25 @@ Files already at DST with the same size and modification time are skipped.
 
 flags:
 Each 32 MiB of a file is a region, judged by its reads: fresh while they come
-back within 50 ms, slow (quarantined) once one doesn't.
+back within 50 ms, slow (quarantined) once one doesn't. 8 slots are always
+kept from slow reads: once there's nothing new to look at, they probe slow
+regions again, oldest verdict first, in case they read fast now.
 
   -j, --readers N      flying reads at the start (default 4): reads of fresh
                        regions. Raised 4 at a time while that makes them faster
       --max-readers N  most flying reads, if you want a limit (default: none;
                        they're raised only while that pays; 256 at most)
       --slow-lane N    keep N reads of slow regions going, measured otherwise
-                       (from 4, at most the queue length less 4); 0: none
-      --queue N        most reads in flight in all (default: measured at the
-                       start on fresh data, else 32)
+                       (from 4, at most the queue length less 8, or half a
+                       queue of 16 or less); 0: none
+      --queue N        most reads in flight in all, which with the default
+                       chunk is commands to the drive (default: measured at
+                       the start on fresh data, else 32)
       --no-lanes       read every region alike, files in order, --readers at a
                        time with one read each (rclone's way, to compare)
-      --chunk SIZE     bytes per read, e.g. 256K, 4M (default 256K)
+      --chunk SIZE     bytes per read, e.g. 64K, 4M (default: the largest read
+                       the source disk takes in one command, at most 256K, so
+                       one read is one command)
       --order ORDER    hash (default): by a hash of each path, among the next 1,024
                        files found, to mix old and new data; dfs: depth first,
                        names sorted; dirent: depth first, as the disk lists them
@@ -59,9 +65,11 @@ back within 50 ms, slow (quarantined) once one doesn't.
       --cached         read and write through the OS file cache
       --plain          no full-screen display: a status line every 10 seconds
       --no-color       no colors
-      --simulate degraded|failing
+      --simulate degraded|failing|bridged
                        pretend the source is a degraded SSD (for a demo or a
-                       test); "failing" adds some sectors that can't be read
+                       test); "failing" adds some sectors that can't be read;
+                       "bridged" is one behind a bridge that cuts reads into
+                       64K commands, 32 at a time in the drive
       --version        print the version and exit
   -h, --help           this help
 
@@ -207,7 +215,7 @@ func run(args []string) (code int) {
 	}
 	cfg := tuner.DefaultConfig()
 	cfg.MaxReaders = *maxReaders
-	chunk := 256 << 10
+	chunk := 0 // the largest read the source disk takes in one command, at most 256K
 	if *chunkFlag != "" {
 		n, err := parseSize(*chunkFlag)
 		if err != nil {
@@ -225,8 +233,10 @@ func run(args []string) (code int) {
 		dev = sim.NewDevice(sim.Degraded())
 	case "failing":
 		dev = sim.NewDevice(sim.Failing())
+	case "bridged":
+		dev = sim.NewDevice(sim.Bridged())
 	default:
-		return bad("--simulate knows \"degraded\" and \"failing\"")
+		return bad("--simulate knows \"degraded\", \"failing\" and \"bridged\"")
 	}
 	p, err := plan.Resolve(pos)
 	if err != nil {

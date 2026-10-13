@@ -75,6 +75,14 @@ func Chunk(n int) string {
 	return strconv.Itoa(n)
 }
 
+// OpSize is a measured average size per disk op, rounded: "64K", "1.0M".
+func OpSize(n float64) string {
+	if n >= 1<<20 {
+		return fmt.Sprintf("%.1fM", n/(1<<20))
+	}
+	return fmt.Sprintf("%.0fK", math.Max(1, n/(1<<10)))
+}
+
 // Count formats an integer with thousands separators.
 func Count(n int64) string {
 	s := strconv.FormatInt(n, 10)

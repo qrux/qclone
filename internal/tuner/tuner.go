@@ -1,18 +1,12 @@
-// Package tuner decides how many flying reads to keep in flight.
+// Package tuner decides how many reads of one kind to keep in flight by
+// trying more and fewer and keeping what measures faster. qclone runs two: W,
+// its flying reads (reads of fresh data), judged on those reads alone, and R,
+// its slow lane, judged on every read, since the slow lane's slots come out of
+// the others'. They take turns (Probe.Wait), so neither's test is muddled by
+// the other's change. In what follows "flying reads" is W's case; R's is the
+// same with its own reads and timings.
 //
-// The engine splits reads in flight into two kinds. A read is stuck once it
-// has been in flight longer than a threshold (50 ms; a healthy SSD reads a
-// chunk in about a millisecond, a degraded region takes hundreds of
-// milliseconds or seconds), or when it was sent to a file already known to be
-// slow. The rest are flying. The engine keeps
-//
-//	reads in flight = flying + min(stuck, max stuck)
-//
-// so stuck reads never use up the flying ones' room, and stuck reads are what's
-// capped: once max stuck are stuck, nothing more goes to slow files. This
-// package sets only the flying number, which has no fixed cap.
-//
-// It is judged on flying reads alone. Those all read fresh data at about the
+// W is judged on flying reads alone. Those all read fresh data at about the
 // same speed, so their throughput over a second is a steady number, and a plain
 // before-and-after comparison works: no read that got stuck counts, so which
 // slow files happen to be open doesn't matter. The rule:
@@ -77,6 +71,7 @@ type Op struct {
 type Probe struct {
 	Now     time.Duration
 	Starved bool // readers are waiting for work, or the copy is nearly done
+	Wait    bool // another tuner is testing, and a test of this one would muddle both: don't start one
 }
 
 // Decision is one finished test, kept for the display.
@@ -180,6 +175,14 @@ func (t *Tuner) SetMax(n int) {
 	}
 }
 
+// Busy reports whether a test is under way (the current number or a
+// candidate being measured).
+func (t *Tuner) Busy() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.phase == phBase || t.phase == phCand
+}
+
 // Readers is the number of flying reads to keep in flight now.
 func (t *Tuner) Readers() int {
 	t.mu.Lock()
@@ -216,11 +219,11 @@ func (t *Tuner) Step(p Probe) int {
 	}
 	switch t.phase {
 	case phWarmup:
-		if p.Now >= t.cfg.Warmup {
+		if p.Now >= t.cfg.Warmup && !p.Wait {
 			t.check(p.Now)
 		}
 	case phHold:
-		if p.Now >= t.holdUntil {
+		if p.Now >= t.holdUntil && !p.Wait {
 			t.check(p.Now)
 		}
 	case phBase, phCand:

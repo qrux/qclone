@@ -21,6 +21,7 @@ type Info struct {
 	Model        string
 	Interconnect string // USB, PCI-Express, SATA, Apple Fabric, ...
 	Medium       string // Solid State, Rotational
+	MaxRead      int64  // the most bytes one read command to the disk carries: macOS splits bigger reads (0: no limit known)
 	Simulated    bool
 }
 

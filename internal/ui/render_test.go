@@ -469,3 +469,37 @@ func TestFileListColumnsLineUp(t *testing.T) {
 		}
 	}
 }
+
+// While slow work fills the queue, SLOW says so (not the tuner's R, which
+// isn't in force), and once probing has begun a PROBES line says how far the
+// pass has got and what it found. The source's disk line gives the size of
+// each op, so the chunk can be checked against what macOS sent.
+func TestFillAndProbesShown(t *testing.T) {
+	now := time.Now()
+	s := fakeSnapshot(now)
+	s.InFly, s.InTry, s.InSlow, s.InProbe, s.Reading, s.Chunk = 0, 0, 24, 8, 32, 64<<10
+	s.Filling, s.Reserve = true, 8
+	s.Sweep, s.SweepDone, s.SweepOf, s.Probed, s.ProbedFresh = 2, 5290, 12900, 17_342, 3
+	s.Devices[0].Rates = rates(61*65536, 0, 61, 520*time.Millisecond, 31.6)
+	h := NewHistory(s.Start)
+	f := Frame{W: 120, H: 50, Sources: []string{"/Volumes/Old/photos"}, Dst: "/Users/q/rescue"}
+	lines := Render(f, s, h)
+	checkFrame(t, lines, 120, 50, "filling")
+	joined := stripANSI(strings.Join(lines, "\n"))
+	for _, want := range []string{
+		"24 slow + 8 probing x 64K",
+		"SLOW   24 of 32: everything's been tried and nothing is fresh; 8 kept for probes",
+		"PROBES 8 out   pass 2: 41.0% of 12,900 slow regions   17,342 probed, 3 fresh",
+		"61 ops/s of 64K",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("frame lacks %q:\n%s", want, joined)
+		}
+	}
+	for w := 20; w < 120; w++ {
+		checkFrame(t, Render(Frame{W: w, H: 40, Sources: f.Sources, Dst: f.Dst}, s, h), w, 40, fmt.Sprintf("filling at width %d", w))
+	}
+	if sum := strings.Join(Summary(s), "\n"); !strings.Contains(sum, "17,342 probes of slow regions, 3 came back fresh") {
+		t.Errorf("summary lacks the probes:\n%s", sum)
+	}
+}

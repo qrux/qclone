@@ -198,7 +198,11 @@ func Summary(s copier.Snapshot) []string {
 	if s.SlowTuner.Mode != "off" {
 		l2 += fmt.Sprintf(" and a slow lane of %d", s.SlowTuner.Readers)
 	}
-	l2 += fmt.Sprintf(", x %s, %s", Chunk(s.Chunk), queueText(s))
+	l2 += ", x " + Chunk(s.Chunk)
+	if s.ChunkHow == "disk" {
+		l2 += " (one command each)"
+	}
+	l2 += ", " + queueText(s)
 	if changes := st.Changes + s.SlowTuner.Changes; st.Mode == "fixed" {
 		l2 += " (fixed)"
 	} else {
@@ -206,6 +210,9 @@ func Summary(s copier.Snapshot) []string {
 	}
 	if s.PeakStuck > 0 {
 		l2 += fmt.Sprintf("; up to %d reads stuck at once", s.PeakStuck)
+	}
+	if s.Probed > 0 {
+		l2 += fmt.Sprintf("; %s %s of slow regions, %s came back fresh", Count(s.Probed), noun(int(s.Probed), "probe"), Count(s.ProbedFresh))
 	}
 	out = append(out, l2+".")
 	if s.BytesResumed > 0 {

@@ -13,6 +13,7 @@ type lane struct {
 	rate    func(now time.Duration, w int) float64 // bytes/s
 	noise   float64                                // relative spread of each tick's bytes
 	starved func(now time.Duration) bool
+	wait    func(now time.Duration) bool // another tuner is testing
 	rng     *rand.Rand
 	now     time.Duration
 	w       int
@@ -40,7 +41,7 @@ func (l *lane) run(until time.Duration) {
 			l.carry -= chunk
 			l.t.Record(Op{Start: l.now - tick/2, End: l.now, Bytes: chunk})
 		}
-		l.w = l.t.Step(Probe{Now: l.now, Starved: l.starved != nil && l.starved(l.now)})
+		l.w = l.t.Step(Probe{Now: l.now, Starved: l.starved != nil && l.starved(l.now), Wait: l.wait != nil && l.wait(l.now)})
 	}
 }
 
@@ -149,6 +150,25 @@ func TestStarvedHolds(t *testing.T) {
 	l.run(60 * time.Second)
 	if st := l.t.Status(l.now); l.w != 4 || st.Mode != "waiting for work" || len(st.History) != 0 {
 		t.Fatalf("flying reads %d, mode %q, history %+v", l.w, st.Mode, st.History)
+	}
+}
+
+// While another tuner is testing, no test starts, and nothing counts as
+// starved; one starts as soon as the other is done, and Busy says so.
+func TestWaitsItsTurn(t *testing.T) {
+	l := newLane(4, false, scales)
+	l.wait = func(now time.Duration) bool { return now < 5*time.Second }
+	l.run(5*time.Second - tick)
+	if st := l.t.Status(l.now); l.w != 4 || l.t.Busy() || len(st.History) != 0 || st.Mode == "waiting for work" {
+		t.Fatalf("while the other tuner tested: flying reads %d, busy %v, mode %q, history %+v", l.w, l.t.Busy(), st.Mode, st.History)
+	}
+	l.run(5*time.Second + 3*tick)
+	if !l.t.Busy() {
+		t.Fatal("no test started once the other tuner was done")
+	}
+	l.run(30 * time.Second)
+	if l.w != 16 {
+		t.Fatalf("flying reads %d after waiting its turn, want 16", l.w)
 	}
 }
 

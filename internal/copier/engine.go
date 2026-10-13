@@ -11,12 +11,17 @@
 //
 // Files are cut into regions (32 MiB), each judged on its own: unknown until a
 // read of it comes back, then fresh while its reads take less than StuckAfter
-// (50 ms), or slow, and quarantined, once one doesn't. Reads in flight never
-// exceed the queue length Q, measured at the start (calibrate.go). Slow files
+// (50 ms), or slow, and quarantined, once one doesn't. A read is one command to
+// the drive (the chunk is the largest read the disk takes at once), so reads in
+// flight count what the drive counts, and never exceed the queue length Q,
+// measured at the start (calibrate.go): nothing waits in macOS's queue, where a
+// fresh read would sit behind slow ones and be judged by the wait. Slow files
 // are quarantined: only R of them at a time (the slow lane, R measured, at most
-// Q - 4), fewest bytes left first, get reads, one each; the rest are paused.
-// The other slots explore: W flying reads of fresh regions (W tuned), and when
-// there's no fresh work, tries of unknown regions, breadth first.
+// Q - 8), fewest bytes left first, get reads, one each; the rest are paused.
+// The other slots explore: W flying reads of fresh regions (W tuned); when
+// there's no fresh work, tries of unknown regions, breadth first; and with
+// nothing to try, probes, which read slow regions again, stalest verdict first.
+// 8 slots (the reserve) are never slow work's, so probing never stops.
 package copier
 
 import (
@@ -52,7 +57,7 @@ type Options struct {
 	Queue        int           // Q, the most reads in flight; 0: measured at the start, else 32
 	NoLanes      bool          // read every region alike, in order, Readers at a time (rclone's way, to compare)
 	StuckAfter   time.Duration // a read in flight this long is slow (0: 50 ms)
-	Chunk        int           // bytes per read (0: 256 KiB)
+	Chunk        int           // bytes per read (0: the largest read the source disk takes in one command, at most 256 KiB)
 	RegionSize   int64         // 0: 32 MiB
 	Fixed        bool          // never change W or R
 	Cached       bool          // read and write through the OS cache
@@ -73,7 +78,7 @@ const (
 	defaultRegion     = 32 << 20
 	defaultQueue      = 32                     // a SATA drive's command queue, when nothing better is known
 	maxQueue          = 256                    // workers in the pool
-	fastReserve       = 4                      // R is at most Q - 4: slots always left for fresh reads
+	probeReserve      = 8                      // slots slow work never gets (half a queue of 16 or less): R is at most Q - 8
 	maxOpenFiles      = 1024                   // files open at once (two descriptors each): explored, paused, or being read
 	controlTick       = 20 * time.Millisecond  // marking stuck reads, stepping the tuners
 	dispatchTick      = 20 * time.Millisecond  // the dispatcher looks again at least this often
@@ -82,9 +87,11 @@ const (
 
 // Lanes a read can go out in.
 const (
-	laneFly  = iota // a fresh region's chunk: one of W
-	laneSlow        // a slow region's chunk: counted as stuck from the start
-	laneTry         // the first read of an unknown region
+	laneFly   = iota // a fresh region's chunk: one of W
+	laneSlow         // a slow region's chunk: counted as stuck from the start
+	laneTry          // the first read of an unknown region
+	laneProbe        // a slow region read again, to see whether it's still slow
+	nLanes
 )
 
 // Active is one file in flight.
@@ -137,7 +144,13 @@ type Snapshot struct {
 	Queue                                            int          // Q
 	QueueHow                                         string       // "measured", "set", or "default" (no fresh data to measure)
 	SlowLane                                         int          // R
-	InFly, InSlow, InTry                             int          // reads in flight in each lane
+	InFly, InSlow, InTry, InProbe                    int          // reads in flight in each lane
+	Reserve                                          int          // slots slow work never gets
+	Filling                                          bool         // everything explored and nothing fresh: slow work has every slot but the reserve
+	Probed, ProbedFresh                              int64        // probes finished, and of those, the ones that came back fresh
+	Sweep                                            int          // the probes' current pass over the slow regions, from 1 (0: no probe yet)
+	SweepDone, SweepOf                               int          // slow regions judged again this pass, of all of them
+	ChunkHow                                         string       // "set", "disk" (the disk's largest read, or 256 KiB if it takes more), or "default" (no limit known)
 	Reading                                          int          // reads in flight now
 	Stuck, PeakStuck                                 int          // reads in flight over StuckAfter (or in the slow lane), now and at most
 	Quarantined                                      int          // slow regions with chunks waiting
@@ -162,6 +175,7 @@ type file struct {
 	flying              atomic.Int64 // of those, flying reads (fresh regions)
 	slowOut             atomic.Int64 // of those, slow-lane reads
 	inLane              atomic.Bool  // it holds one of the slow lane's R places
+	probing             atomic.Int64 // probes of it in flight now (at most one)
 	everSlow            atomic.Bool  // a read of it has been slow
 	regions             []*region    // set before the file is listed as active, then never changed
 	regionsLeft         int          // regions still with chunks to hand out (the dispatcher's own count)
@@ -213,6 +227,7 @@ type slot struct {
 	mu    sync.Mutex
 	r     *region
 	start time.Duration // from the run's start; < 0 when not reading
+	lane  int           // the lane the read went out in
 	stuck bool          // counted in Engine.stuck and r.stuck now
 	was   bool          // counted as stuck at some point: not a flying read
 }
@@ -267,12 +282,19 @@ type Engine struct {
 	flying     atomic.Int64 // W
 	slowLane   atomic.Int64 // R
 	slowOn     atomic.Bool  // the slow tuner is in use (Q leaves room for a slow lane)
-	inLane     [3]atomic.Int64
+	inLane     [nLanes]atomic.Int64
 	stuck      atomic.Int64 // reads in flight now that count as stuck
 	reading    atomic.Int64 // reads in flight now
 	peakStuck  atomic.Int64
 	quarantine atomic.Int64  // slow regions with chunks waiting
-	filling    atomic.Bool   // everything explored and nothing fresh: slow work has every slot
+	filling    atomic.Bool   // everything explored and nothing fresh: slow work has every slot but the reserve
+	chunkHow   string        // where the chunk size came from (Snapshot.ChunkHow)
+	probed     atomic.Int64  // probes finished
+	probeFresh atomic.Int64  // of those, the ones that came back fresh
+	sweepFrom  atomic.Int64  // when the probes' current pass began (nanos from start + 1); 0: no probe yet
+	sweeps     atomic.Int64  // passes finished
+	sweepDone  atomic.Int64  // slow regions judged again this pass
+	sweepOf    atomic.Int64  // slow regions in all
 	flyShort   atomic.Int64  // since when W couldn't be filled for lack of fresh work (nanos from start + 1); 0: it could
 	slowShort  atomic.Int64  // since when R wasn't in force or couldn't be filled; 0: it was
 	nudge      chan struct{} // tells the dispatcher something changed
@@ -317,9 +339,6 @@ func New(p *plan.Plan, opt Options) *Engine {
 	}
 	if opt.Tuner.MaxReaders < 1 {
 		opt.Tuner = tuner.DefaultConfig()
-	}
-	if opt.Chunk <= 0 {
-		opt.Chunk = defaultChunk
 	}
 	if opt.RegionSize <= 0 {
 		opt.RegionSize = defaultRegion
@@ -378,7 +397,32 @@ func New(p *plan.Plan, opt Options) *Engine {
 	}
 	e.scanning.Store(true)
 	e.openDevices()
+	switch {
+	case opt.Chunk > 0:
+		e.chunkHow = "set"
+	default:
+		e.opt.Chunk, e.chunkHow = e.commandChunk()
+	}
 	return e
+}
+
+// commandChunk is the chunk size when none is set: the largest read the
+// source disks take in one command, so each read is one command and Q counts
+// what the drive counts. (On a bridge that takes 64 KiB, a 256 KiB read is
+// four commands, so 32 reads would be 128 commands for a drive that holds 32;
+// the rest wait in macOS, and a fresh read waiting behind slow ones takes as
+// long as they do.) At most 256 KiB, in whole 4 KiB, and at least 16 KiB.
+func (e *Engine) commandChunk() (int, string) {
+	var most int64
+	for _, w := range e.devs {
+		if m := w.view.Info.MaxRead; w.role != "dest" && m > 0 && (most == 0 || m < most) {
+			most = m
+		}
+	}
+	if most == 0 {
+		return defaultChunk, "default"
+	}
+	return int(min(max(most&^(4<<10-1), 16<<10), defaultChunk)), "disk"
 }
 
 func (e *Engine) openDevices() {
@@ -699,6 +743,7 @@ type region struct {
 	stuck    atomic.Int64 // reads of it in flight now that count as stuck
 	lastSlow atomic.Bool  // its last finished read took longer than StuckAfter
 	proven   atomic.Bool  // a read of it has finished
+	judged   atomic.Int64 // when its last read finished (nanos from start + 1): the verdict's age
 }
 
 func (r *region) next(chunk int64) job {
@@ -895,45 +940,53 @@ func (e *Engine) dispatch(ctx context.Context) {
 //     While fresh work waits, nothing else goes out ahead of it.
 //  3. With no fresh work: a try, the first read of a region nobody has read
 //     yet, breadth first (nextTry).
+//  4. With nothing to try: a probe, a slow region read again to see whether
+//     it's still slow, stalest verdict first (nextProbe); at most the
+//     reserve's 8 at once.
 //
-// Flying reads and tries share the Q - R slots the slow lane doesn't keep (all
-// Q when there's no slow work), and those slots stay theirs while anything is
-// left to explore, even when there's nothing to try this moment. A try that
-// turns out slow keeps its slot until its read is done; its file then waits in
-// quarantine. Only once the whole source has been explored and nothing is
-// fresh does slow work fill every slot (the lane holds up to Q files). With no
-// slow lane (R = 0, a queue of 4 or less), slow work fills the slots whenever
-// there's nothing else to do.
+// Flying reads, tries and probes share the Q - R slots the slow lane doesn't
+// keep (all Q when there's no slow work), and those slots stay theirs while
+// anything is left to explore, even when there's nothing to try this moment. A
+// try that turns out slow keeps its slot until its read is done; its file then
+// waits in quarantine. Once the whole source has been explored and nothing is
+// fresh, slow work fills every slot but the reserve (the lane holds up to
+// Q - 8 files), and the reserve keeps probing: a verdict is one read at one
+// moment, and a region judged slow may read fast now. With no slow lane
+// (R = 0), slow work fills up to the reserve whenever there's nothing else to
+// do.
 func (e *Engine) pick(open *[]*region, walkDone *bool) (job, bool) {
-	inFly, inSlow, inTry := e.inLane[laneFly].Load(), e.inLane[laneSlow].Load(), e.inLane[laneTry].Load()
+	inFly, inSlow, inTry, inProbe := e.inLane[laneFly].Load(), e.inLane[laneSlow].Load(), e.inLane[laneTry].Load(), e.inLane[laneProbe].Load()
 	q := e.queue.Load()
-	if inFly+inSlow+inTry >= q {
+	if inFly+inSlow+inTry+inProbe >= q {
 		return job{}, false
 	}
 	if e.opt.NoLanes {
 		return e.pickInOrder(open, walkDone)
 	}
-	r := e.slowLane.Load()
+	r, keep := e.slowLane.Load(), reserve(q)
 	fresh := e.choose(*open, freshRegion)
-	untriedLeft := e.choose(*open, untried) != nil
-	explorable := untriedLeft || !*walkDone                          // more to look at, now or later
-	now := untriedLeft || (!*walkDone && e.filesOpen < maxOpenFiles) // more to look at now
-	fill := fresh == nil && inFly == 0 && inTry == 0 && (!explorable || r == 0 && !now)
-	e.filling.Store(fill)
-	limit := r
-	if fill {
-		limit = q
+	fill := false
+	if fresh == nil && inFly == 0 && inTry == 0 {
+		untriedLeft := e.choose(*open, untried) != nil
+		explorable := untriedLeft || !*walkDone                          // more to look at, now or later
+		now := untriedLeft || (!*walkDone && e.filesOpen < maxOpenFiles) // more to look at now
+		fill = !explorable || r == 0 && !now
 	}
-	if inSlow < limit {
-		if s := e.laneRegion(*open, limit); s != nil {
+	e.filling.Store(fill)
+	slots := r // the slow lane's
+	if fill {
+		slots = q - keep
+	}
+	if inSlow < slots {
+		if s := e.laneRegion(*open, slots); s != nil {
 			return e.take(open, s, laneSlow), true
 		}
 	}
 	room := q
-	if e.choose(*open, slowRegion) != nil {
-		room = q - r
+	if fill || e.choose(*open, slowRegion) != nil {
+		room = q - slots
 	}
-	if inFly+inTry >= room {
+	if inFly+inTry+inProbe >= room {
 		return job{}, false
 	}
 	if fresh != nil {
@@ -945,7 +998,31 @@ func (e *Engine) pick(open *[]*region, walkDone *bool) (job, bool) {
 	if t := e.nextTry(open, walkDone); t != nil {
 		return e.take(open, t, laneTry), true
 	}
+	if inProbe < keep {
+		if p := e.nextProbe(*open); p != nil {
+			return e.take(open, p, laneProbe), true
+		}
+	}
 	return job{}, false
+}
+
+// reserve is how many of q slots slow work never gets: probeReserve, or half
+// a queue of 16 or less, so a short queue still has a slow lane.
+func reserve(q int64) int64 { return min(probeReserve, q/2) }
+
+// nextProbe picks a slow region to read again: the one whose verdict is
+// oldest, with no read of it out now, in a file with no other probe out. A
+// probe is judged like any read, so a region found slow while the drive was
+// busy, or that reads fast now, turns fresh. It copies what it reads, like
+// every read, so probing costs no bytes.
+func (e *Engine) nextProbe(open []*region) *region {
+	var best *region
+	for _, r := range open {
+		if r.inflight.Load() == 0 && r.f.probing.Load() == 0 && slowRegion(r) && (best == nil || r.judged.Load() < best.judged.Load()) {
+			best = r
+		}
+	}
+	return best
 }
 
 // laneRegion picks the slow lane's next read. The lane holds up to R slow
@@ -1071,17 +1148,30 @@ func (e *Engine) pickInOrder(open *[]*region, walkDone *bool) (job, bool) {
 // note records, for the tuners and the display, whether each lane could be
 // kept full and how many slow regions wait.
 func (e *Engine) note(open []*region) {
-	fresh, slow := false, 0
+	now := int64(time.Since(e.start)) + 1
+	from := e.sweepFrom.Load()
+	fresh, slow, again := false, 0, 0
 	for _, r := range open {
 		switch {
 		case freshRegion(r):
 			fresh = true
 		case slowRegion(r):
 			slow++
+			if from != 0 && r.judged.Load() >= from {
+				again++
+			}
 		}
 	}
 	e.quarantine.Store(int64(slow))
-	now := int64(time.Since(e.start)) + 1
+	// A pass of the probes ends when every slow region has been judged again
+	// since it began, by a probe or by the slow lane.
+	if from != 0 && slow > 0 && again == slow {
+		e.sweeps.Add(1)
+		e.sweepFrom.Store(now)
+		again = 0
+	}
+	e.sweepDone.Store(int64(again))
+	e.sweepOf.Store(int64(slow))
 	set := func(a *atomic.Int64, short bool) {
 		if !short {
 			a.Store(0)
@@ -1117,9 +1207,13 @@ func (e *Engine) take(open *[]*region, r *region, lane int) job {
 	}
 	r.inflight.Add(1)
 	e.inLane[lane].Add(1)
-	if lane == laneSlow {
+	switch lane {
+	case laneSlow:
 		e.stick(r)
 		r.f.slowOut.Add(1)
+	case laneProbe:
+		r.f.probing.Add(1)
+		e.sweepFrom.CompareAndSwap(0, int64(time.Since(e.start))+1) // the first probe starts the first pass
 	}
 	if r.exhausted() || r.f.failed.Load() || r.f.canceled.Load() {
 		for k := range *open {
@@ -1136,8 +1230,9 @@ func (e *Engine) take(open *[]*region, r *region, lane int) job {
 	return j
 }
 
-// setQueue sets Q, and with it the slow lane's ceiling, Q - 4, so a few slots
-// are always left for fresh reads. A queue of 4 or less has no slow lane.
+// setQueue sets Q, and with it the slow lane's ceiling, Q less the reserve,
+// so some slots are always left to explore and probe. A queue of 1 has no slow
+// lane.
 func (e *Engine) setQueue(q int, how string) {
 	q = max(1, min(q, maxQueue))
 	e.queue.Store(int64(q))
@@ -1145,9 +1240,9 @@ func (e *Engine) setQueue(q int, how string) {
 	e.gate.setLimit(q)
 	e.tuner.SetMax(min(e.opt.Tuner.MaxReaders, q))
 	e.flying.Store(int64(e.tuner.Readers()))
-	rmax := q - fastReserve
+	rmax := q - int(reserve(int64(q)))
 	switch {
-	case e.opt.NoLanes || rmax < 1:
+	case e.opt.NoLanes || q < 2:
 		e.slowOn.Store(false)
 		e.slowLane.Store(0)
 	case e.slowTuner == nil:
@@ -1161,15 +1256,19 @@ func (e *Engine) setQueue(q int, how string) {
 	e.poke()
 }
 
-// slowTunerConfig: R is judged on slow reads, which finish in lumps seconds
-// apart, so each measurement needs longer and more of them.
+// slowTunerConfig: R is judged on every read, slow ones among them, which
+// finish in lumps seconds apart, so each measurement needs longer and more of
+// them. A measurement counts only reads begun after the change, so it waits
+// out the reads already in flight (Settle): with a full queue of slow reads
+// that's most of a second, and any of it left in the window would read as a
+// loss for every change tried.
 func slowTunerConfig(max int) tuner.Config {
 	return tuner.Config{
 		MinReaders: 1, MaxReaders: max, Step: 4,
 		Window:    3 * time.Second,
 		MaxWindow: 30 * time.Second,
 		MinOps:    20,
-		Settle:    500 * time.Millisecond,
+		Settle:    2 * time.Second,
 		Gain:      0.05,
 		Recheck:   60 * time.Second,
 	}
@@ -1210,7 +1309,7 @@ func (e *Engine) beginRead(id int, r *region, lane int, now time.Duration) {
 	counted := lane == laneSlow
 	s := &e.workers[id]
 	s.mu.Lock()
-	s.r, s.start, s.stuck, s.was = r, now, counted, counted
+	s.r, s.start, s.stuck, s.was, s.lane = r, now, counted, counted, lane
 	s.mu.Unlock()
 	e.reading.Add(1)
 }
@@ -1226,10 +1325,17 @@ func (e *Engine) endRead(id int, now time.Duration) (wasStuck bool) {
 	}
 	slow := now-s.start > e.stuckAfter
 	s.r.lastSlow.Store(slow)
+	s.r.judged.Store(int64(now) + 1)
 	if slow {
 		s.r.f.everSlow.Store(true)
 	}
 	s.r.proven.Store(true)
+	if s.lane == laneProbe {
+		e.probed.Add(1)
+		if !slow {
+			e.probeFresh.Add(1)
+		}
+	}
 	if s.stuck {
 		e.unstick(s.r)
 	}
@@ -1260,6 +1366,8 @@ func (e *Engine) finished(j job) {
 		j.f.flying.Add(-1)
 	case laneSlow:
 		j.f.slowOut.Add(-1)
+	case laneProbe:
+		j.f.probing.Add(-1)
 	}
 	j.r.inflight.Add(-1)
 	e.inLane[j.lane].Add(-1)
@@ -1297,16 +1405,20 @@ func (e *Engine) worker(ctx context.Context, id int) {
 		n, clean := e.copyChunk(ctx, j, &buf, id)
 		t1 := time.Now()
 		stuck := e.endRead(id, t1.Sub(e.start))
-		// Each tuner sees only its own lane's reads: W the flying reads that
-		// stayed fast, R the slow lane's. A chunk that hit unreadable
-		// sectors tells neither anything.
+		// W's tuner sees only the flying reads that stayed fast. R's sees
+		// every read: the slow lane's slots come out of the other lanes', so
+		// judged on its own reads it would always find more slots pay (it
+		// takes the drive's time from the tries); only the drive's total
+		// says whether they do. A chunk that hit unreadable sectors tells
+		// neither anything.
 		op := tuner.Op{Start: t0.Sub(e.start), End: t1.Sub(e.start), Bytes: int64(n)}
-		switch {
-		case !clean:
-		case j.lane == laneFly && !stuck:
-			e.tuner.Record(op)
-		case j.lane == laneSlow && e.slowTuner != nil:
-			e.slowTuner.Record(op)
+		if clean {
+			if j.lane == laneFly && !stuck {
+				e.tuner.Record(op)
+			}
+			if e.slowTuner != nil {
+				e.slowTuner.Record(op)
+			}
 		}
 		e.gate.release()
 		e.finished(j)
@@ -1643,12 +1755,16 @@ func (e *Engine) control(stop <-chan struct{}) {
 			e.markStuck(at)
 			e.pollDevices(now, false)
 			end := e.nearEnd(now)
-			if w := e.tuner.Step(tuner.Probe{Now: at, Starved: end || e.short(&e.flyShort, at)}); int64(w) != e.flying.Load() {
+			// The tuners take turns: R is judged on every read, flying ones
+			// among them, so a change of W in the middle of R's test would
+			// be taken for R's doing, and the other way round.
+			wait := e.slowOn.Load() && e.slowTuner.Busy()
+			if w := e.tuner.Step(tuner.Probe{Now: at, Starved: end || e.short(&e.flyShort, at), Wait: wait}); int64(w) != e.flying.Load() {
 				e.flying.Store(int64(w))
 				e.poke()
 			}
 			if e.slowOn.Load() {
-				if r := e.slowTuner.Step(tuner.Probe{Now: at, Starved: end || e.short(&e.slowShort, at)}); int64(r) != e.slowLane.Load() {
+				if r := e.slowTuner.Step(tuner.Probe{Now: at, Starved: end || e.short(&e.slowShort, at), Wait: e.tuner.Busy()}); int64(r) != e.slowLane.Load() {
 					e.slowLane.Store(int64(r))
 					e.poke()
 				}
@@ -1753,6 +1869,14 @@ func (e *Engine) Snapshot() Snapshot {
 		InFly:        int(e.inLane[laneFly].Load()),
 		InSlow:       int(e.inLane[laneSlow].Load()),
 		InTry:        int(e.inLane[laneTry].Load()),
+		InProbe:      int(e.inLane[laneProbe].Load()),
+		Reserve:      int(reserve(e.queue.Load())),
+		Filling:      e.filling.Load(),
+		Probed:       e.probed.Load(),
+		ProbedFresh:  e.probeFresh.Load(),
+		SweepDone:    int(e.sweepDone.Load()),
+		SweepOf:      int(e.sweepOf.Load()),
+		ChunkHow:     e.chunkHow,
 		Reading:      int(e.reading.Load()),
 		Stuck:        int(e.stuck.Load()),
 		PeakStuck:    int(e.peakStuck.Load()),
@@ -1768,6 +1892,9 @@ func (e *Engine) Snapshot() Snapshot {
 		FilesRescued: e.filesRescued.Load(),
 		Rescue:       e.opt.Rescue,
 		Peak:         float64frombits(e.peak.Load()),
+	}
+	if e.sweepFrom.Load() != 0 {
+		s.Sweep = int(e.sweeps.Load()) + 1
 	}
 	switch {
 	case e.slowOn.Load():

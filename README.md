@@ -88,9 +88,12 @@ memory followed by a stall while it flushes.
 
 ## Fresh data flows while old data grinds
 
-Every file is cut into chunks (256 KiB; `--chunk` changes it), and a pool of
-readers takes chunks as they come free. So a big file is read by several
-readers at once, and small files are copied side by side.
+Every file is cut into chunks, and a pool of readers takes chunks as they come
+free. So a big file is read by several readers at once, and small files are
+copied side by side. A chunk is the largest read the source disk takes in one
+command (macOS cuts bigger reads into several; an enclosure's bridge may take
+as little as 64 KiB), at most 256 KiB, so each read is one command to the
+drive. `--chunk` sets it.
 
 Each 32 MiB of a file is a **region**, judged on its own by its reads. A read
 of a healthy SSD takes about a millisecond; old data on a degraded one takes
@@ -103,16 +106,22 @@ image, a database) can hold old and fresh regions side by side.
 Three numbers govern what's in flight:
 
 - **Q, the queue:** the most reads in flight in all, so nothing piles up
-  waiting in macOS. It's measured before copying starts: qclone reads 4 KiB
+  waiting in macOS. Since a read is one command, Q counts what the drive
+  counts. (If macOS cut each read into four commands, 32 reads would be 128
+  commands for a drive that holds 32. The rest wait in macOS, first come first
+  served, and a fresh read waiting behind old ones takes a second or more, so
+  it's judged slow: fresh data looks old.) It's measured before copying
+  starts: qclone reads 4 KiB
   pieces of the first fresh file it finds at 1, 2, 4 ... 64 at a time, and Q is
   where more stops adding reads per second. A drive reports its own queue
   length, but an enclosure's bridge can take fewer, or pass commands on one at
   a time; measuring covers every layer at once. With no fresh data found
   within 5 seconds, Q is 32, a SATA drive's queue. `--queue N` sets it.
 - **R, the slow lane:** how many reads of slow regions go on at once while
-  there's fresh work too. It's measured like the flying reads below, on slow
-  reads, from 4, and is at most Q - 4, so a few slots are always left for fresh
-  data. `--slow-lane N` sets it.
+  there's fresh work too. It's measured like the flying reads below, from 4,
+  and is at most Q - 8 (half of a queue of 16 or less): those 8 slots, the
+  **reserve**, are never slow work's, so there's always room for fresh data,
+  tries and probes. `--slow-lane N` sets it.
 - **W, the flying reads:** reads of fresh regions (below).
 
 A file found slow is **quarantined**: qclone sends it no more reads unless it
@@ -131,12 +140,18 @@ holds a place in the slow lane. A reader that comes free goes, in this order:
    quarters, and so on. So a few tries sample whole files before any part is
    looked at closely. A try that turns out slow finishes its read (no read is
    ever canceled), and its file joins the quarantine.
+4. **Probes,** when there's nothing to try: a slow region read again, the one
+   whose verdict is oldest, one probe per file at a time, at most 8 at once. A
+   verdict is one read at one moment; a region judged slow while the drive was
+   busy, or that reads fast now, comes back fresh, and flying reads take it.
+   A probe copies what it reads, like every read, so probing costs no bytes.
 
-Flying reads and tries share the Q - R slots the slow lane doesn't keep, and
-those stay open for exploring as long as anything in the source is left to
-look at. Only once the whole source has been explored and nothing is fresh
-does slow work fill every slot, to the end. Up to 1,024 files can be open at
-once (explored, paused or being read). `--no-lanes` turns all of this off and
+Flying reads, tries and probes share the Q - R slots the slow lane doesn't
+keep, and those stay open for exploring as long as anything in the source is
+left to look at. Once the whole source has been explored and nothing is fresh,
+slow work fills every slot but the reserve, to the end, while the reserve keeps
+probing, pass after pass over the slow regions. Up to 1,024 files can be open
+at once (explored, paused or being read). `--no-lanes` turns all of this off and
 reads the way rclone does, to compare: `--readers` files at once, one read
 each, in order.
 
@@ -154,9 +169,12 @@ measurement of the current number, and moves only to one that is at least 5%
 faster. W is judged only on flying reads, which all read fresh data at about
 the same speed, so a plain before-and-after comparison holds; throughput
 counting every read would mostly measure which slow files happened to be open.
-R is judged on the slow lane's reads, and only while it's in force (fresh and
-slow work both waiting). Slow reads finish in lumps seconds apart, so each of
-its measurements takes at least 3 seconds and 20 reads.
+R is judged on every read, while there's slow work and it isn't filling the
+queue: the slow lane's slots come out of the other lanes', so judged on its
+own reads it would always find more slots pay (taking the drive's time from
+the tries); only the drive's total says whether they do. Slow reads finish in
+lumps seconds apart, so each of its measurements waits 2 seconds for the reads
+already out to finish, then takes at least 3 seconds and 20 reads.
 
 Whether more reads in flight speed up a degraded drive's old data depends on
 its controller. If error correction runs on each flash die separately, more
@@ -174,11 +192,16 @@ A full-screen ASCII display, redrawn four times a second:
   isn't drawn), its columns split the copy so far evenly across the width (the
   last 30 minutes at most), its axis follows the range on screen with every row
   in use, and its height only grows, so it doesn't jump as files come and go
-- the reads in flight in each lane (flying, slow, trying), the queue and how
-  it was found, the slow regions waiting, and each tuner's test in progress or
-  its last verdict
-- the source and destination disks (model, interface, rates, time per read,
-  queue depth, the disk's own error and retry counters)
+- the reads in flight in each lane (flying, slow, trying, probing), the queue
+  and how it was found, the slow regions waiting, and each tuner's test in
+  progress or its last verdict. While slow work fills the queue, the slow line
+  says so ("24 of 32: everything's been tried and nothing is fresh; 8 kept for
+  probes"); once probing has begun, a line shows the probes out, how far the
+  current pass over the slow regions has got, and how many came back fresh
+- the source and destination disks (model, interface, rates, the size of each
+  op, time per read, queue depth, the disk's own error and retry counters). The
+  source's size per op should match the chunk: if it's smaller, something
+  below cut the reads up
 - one progress bar per file in flight, furthest along first, so the bars step
   down. Files that are quarantined (paused), or parked with no read in flight,
   are grayed out, and a file quarantined for 8 frames in a row (2 seconds)
@@ -201,12 +224,15 @@ and paths are never written to stdout, so a log of a run holds none.
     --max-readers N  most flying reads, if you want a limit (default: none;
                      they're raised only while that pays; 256 at most)
     --slow-lane N    keep N reads of slow regions going (default: measured, from
-                     4, at most the queue less 4); 0: no slow lane
-    --queue N        most reads in flight in all (default: measured at the
-                     start on fresh data, else 32)
+                     4, at most the queue less 8, or half a queue of 16 or
+                     less); 0: no slow lane
+    --queue N        most reads in flight in all, which with the default chunk
+                     is commands to the drive (default: measured at the start
+                     on fresh data, else 32)
     --no-lanes       read every region alike, files in order, --readers at a
                      time with one read each (rclone's way, to compare)
-    --chunk SIZE     bytes per read, e.g. 256K, 4M (default 256K)
+    --chunk SIZE     bytes per read, e.g. 64K, 4M (default: the largest read the
+                     source disk takes in one command, at most 256K)
     --order ORDER    hash (default), dfs or dirent: the order files go in
     --fixed          don't tune: keep --readers and --slow-lane as given
     --errors FILE    where errors go (default: <timestamp>-qclone-errors.txt here)
@@ -215,9 +241,11 @@ and paths are never written to stdout, so a log of a run holds none.
     --cached         read and write through the OS file cache
     --plain          no full-screen display: a status line every 10 seconds
     --no-color       no colors (NO_COLOR is honored too)
-    --simulate degraded|failing
+    --simulate degraded|failing|bridged
                      pretend the source is a degraded SSD (for a demo or a test);
-                     "failing" adds some sectors that can't be read
+                     "failing" adds some sectors that can't be read; "bridged"
+                     is one behind a bridge that cuts reads into 64K commands,
+                     32 at a time in the drive
 ```
 
 Flags may go anywhere on the line, as with rclone. Ctrl-C stops cleanly: reads
@@ -252,7 +280,11 @@ with "old" as slow (0.6 MB/s per read, 8 MB/s for the whole drive), along with
 about 30% of the 32 MiB regions inside big files. Everything else is fast (500
 MB/s). Data really is copied; only the timing is simulated. `--simulate failing`
 also makes about one 4 KiB sector in 6000 of the slow regions unreadable (each
-failed read takes 200 ms, as on a real drive).
+failed read takes 200 ms, as on a real drive). `--simulate bridged` is a
+degraded SATA SSD behind a bridge: reads are cut into 64 KiB commands, the
+drive works on 32 at a time while the rest wait in the host's queue, old data
+comes at about 4 MB/s and never under 60 ms a command, fresh data at 400 MB/s,
+and inside the drive the two are served apart.
 
 ## Limits
 

@@ -437,13 +437,13 @@ func ladder(lo, hi float64, rows int) []float64 {
 }
 
 // readersText is what's in flight right now, by lane, as in
-// "4 flying + 12 slow + 3 trying x 256K".
+// "4 flying + 12 slow + 3 trying + 8 probing x 64K".
 func readersText(s copier.Snapshot) string {
 	var parts []string
 	for _, p := range []struct {
 		n    int
 		what string
-	}{{s.InFly, "flying"}, {s.InSlow, "slow"}, {s.InTry, "trying"}} {
+	}{{s.InFly, "flying"}, {s.InSlow, "slow"}, {s.InTry, "trying"}, {s.InProbe, "probing"}} {
 		if p.n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.what))
 		}
@@ -491,8 +491,9 @@ func decisionText(d tuner.Decision, noun string) (string, style) {
 	return what + ": " + d.Note, plain
 }
 
-// tuner is three lines: what's in flight and the queue; the flying reads'
-// tuner (W); the slow lane's (R).
+// tuner is three lines, four once probing has begun: what's in flight and the
+// queue; the flying reads' tuner (W); the slow lane's (R), or while slow work
+// fills the queue, how much of it; the probes.
 func (r *renderer) tuner() []*line {
 	s := r.s
 	head := r.nl().add(bcyan, " READS  ").add(bold, readersText(s))
@@ -507,8 +508,36 @@ func (r *renderer) tuner() []*line {
 		head.right(gray, right, r.W)
 	}
 	fly := r.tunerLine(" FLYING ", s.Tuner, "flying reads", "")
-	slow := r.tunerLine(" SLOW   ", s.SlowTuner, "slow reads", "no slow lane: the queue is too short to keep one")
-	return []*line{head, fly, slow}
+	var slow *line
+	if s.Filling {
+		slow = r.nl().add(bcyan, " SLOW   ").add(plain, fmt.Sprintf("%d of %d", s.Queue-s.Reserve, s.Queue)).
+			add(gray, fmt.Sprintf(": everything's been tried and nothing is fresh; %d kept for probes", s.Reserve))
+	} else {
+		slow = r.tunerLine(" SLOW   ", s.SlowTuner, "slow reads", "no slow lane: the queue is too short to keep one")
+	}
+	out := []*line{head, fly, slow}
+	if s.Sweep > 0 {
+		out = append(out, r.probes())
+	}
+	return out
+}
+
+// probes: how many are out, how far the current pass over the slow regions
+// has got, and what they've found.
+func (r *renderer) probes() *line {
+	s := r.s
+	l := r.nl().add(bcyan, " PROBES ").add(plain, fmt.Sprintf("%d out", s.InProbe))
+	if s.SweepOf > 0 {
+		l.add(plain, fmt.Sprintf("   pass %d: ", s.Sweep)).add(bold, Percent(float64(s.SweepDone)/float64(s.SweepOf))).
+			add(plain, " of "+Count(int64(s.SweepOf))+" slow "+noun(s.SweepOf, "region"))
+	}
+	l.add(gray, "   "+Count(s.Probed)+" probed, ")
+	if s.ProbedFresh > 0 {
+		l.add(bgreen, Count(s.ProbedFresh)+" fresh")
+	} else {
+		l.add(gray, "none fresh")
+	}
+	return l
 }
 
 // tunerLine shows one tuner: its number and state, the test in progress with
@@ -628,6 +657,9 @@ func (r *renderer) diskStats(m *line, d copier.DeviceView) {
 	rt := d.Rates
 	if d.Role != "dest" {
 		m.add(plain, "read ").add(bold, Rate(rt.ReadBps)).add(plain, fmt.Sprintf(", %.0f ops/s", rt.ReadIOPS))
+		if rt.ReadIOPS >= 1 {
+			m.add(plain, " of "+OpSize(rt.ReadBps/rt.ReadIOPS)) // bytes per command: what macOS cut the reads to
+		}
 		if rt.ReadLatency > 0 {
 			m.add(plain, "  "+latency(rt.ReadLatency)+" each")
 		}
@@ -644,6 +676,13 @@ func (r *renderer) diskStats(m *line, d copier.DeviceView) {
 		es = bred
 	}
 	m.add(es, fmt.Sprintf("  errors %d  retries %d", d.Errors, d.Retries))
+}
+
+func noun(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
 }
 
 func plural(n int, word string) string {

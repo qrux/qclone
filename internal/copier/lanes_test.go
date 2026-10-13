@@ -121,7 +121,7 @@ func checkRun(t *testing.T, e *Engine, files int64, src, dst string) {
 // sixteen fresh files take 10 ms a read. While there's fresh work and more to
 // explore, the slow file gets only the slow lane's 4 slots (it's the only slow
 // file, so it may have all 4); once everything is explored and nothing fresh
-// is left, it fills the queue.
+// is left, it fills the queue but for the reserve: 8 of 16.
 func TestFreshFilesGoByTheSlowLane(t *testing.T) {
 	base := t.TempDir()
 	src := filepath.Join(base, "s")
@@ -143,8 +143,8 @@ func TestFreshFilesGoByTheSlowLane(t *testing.T) {
 	if d.slowBeforeFastDone < 4 || d.slowBeforeFastDone > 4+1 { // the slow lane, plus the try that found it slow
 		t.Errorf("the slow file had up to %d reads at once while fresh work remained; want its slow lane of 4", d.slowBeforeFastDone)
 	}
-	if d.perMax["a-slow.bin"] < 12 || d.allMax > 16 {
-		t.Errorf("slow file up to %d at once, %d in all; with everything explored and nothing fresh it should fill the queue of 16, and no more", d.perMax["a-slow.bin"], d.allMax)
+	if d.perMax["a-slow.bin"] < 7 || d.perMax["a-slow.bin"] > 8 || d.allMax > 16 {
+		t.Errorf("slow file up to %d at once, %d in all; with everything explored and nothing fresh it should have the queue of 16 less the reserve of 8, and no more", d.perMax["a-slow.bin"], d.allMax)
 	}
 }
 
@@ -417,7 +417,7 @@ func TestLanePicksFewestBytesLeft(t *testing.T) {
 
 // With a slow lane of 1, while there's more to explore only one slow file at
 // a time gets slow-lane reads; once everything is explored and nothing is
-// fresh, slow reads fill the queue (5).
+// fresh, slow reads fill the queue (5) but for the reserve (2), which probes.
 func TestQuarantineThenFill(t *testing.T) {
 	base := t.TempDir()
 	src := filepath.Join(base, "s")
@@ -427,7 +427,7 @@ func TestQuarantineThenFill(t *testing.T) {
 	}
 	makeTree(t, src, specs)
 	var mu sync.Mutex
-	exploring, filled := 0, 0
+	exploring, filled, probing, all := 0, 0, 0, 0
 	dst := filepath.Join(base, "d")
 	e := runPolled(t, []string{src + "/", dst}, lanes(filepath.Join(base, "e.txt"), 4, 1, 5, plan.OrderDFS),
 		func(string, int64, int) error { time.Sleep(80 * time.Millisecond); return nil },
@@ -439,13 +439,18 @@ func TestQuarantineThenFill(t *testing.T) {
 			} else {
 				filled = max(filled, s.InSlow)
 			}
+			probing = max(probing, s.InProbe)
+			all = max(all, s.InFly+s.InSlow+s.InTry+s.InProbe)
 		})
 	checkRun(t, e, 12, src, dst)
-	t.Logf("slow-lane reads at once: at most %d while exploring, %d after", exploring, filled)
+	t.Logf("slow-lane reads at once: at most %d while exploring, %d after; up to %d probes, %d reads in all", exploring, filled, probing, all)
 	if exploring > 1 {
 		t.Errorf("%d slow-lane reads at once while there was more to explore; the lane is 1", exploring)
 	}
-	if filled < 4 {
-		t.Errorf("only %d slow-lane reads at once after everything was explored; slow work should fill the queue of 5", filled)
+	if filled != 3 {
+		t.Errorf("%d slow-lane reads at once after everything was explored; slow work should have the queue of 5 less the reserve of 2", filled)
+	}
+	if probing < 1 || probing > 2 || all > 5 {
+		t.Errorf("up to %d probes and %d reads at once; the reserve of 2 should probe, within the queue of 5", probing, all)
 	}
 }

@@ -84,7 +84,9 @@ brew-check:
 	$(CLEANLOGGED) sh -c "brew tap $$owner/tap && brew audit --strict --online $$owner/tap/qclone && brew install --build-from-source $$owner/tap/qclone && brew test $$owner/tap/qclone && qclone --version"
 
 ## tuner-diag: copy the demo tree through the simulated drive in hash order, dfs order, and
-##   rclone's way; print each one's time, the queue measured, what was in flight in each
-##   lane, and every decision of both tuners; a few minutes. For working on the tuners.
+##   rclone's way, then through the simulated bridged drive with v4's 256K reads and with one
+##   command per read; print each one's time, the queue measured, what was in flight in each
+##   lane, how many fresh files were quarantined, what the probes found, and every decision
+##   of both tuners; several minutes. For working on the tuners.
 tuner-diag:
 	@cd $(ROOT) && $(LOGGED) sh -c 'go build -o build/mkdemo ./cmd/mkdemo && build/mkdemo $(DEMO)/src && QCLONE_DIAG_SRC=$$PWD/$(DEMO)/src go test -trimpath -count=1 -run "TestDiag" -v -timeout 30m ./internal/copier/'

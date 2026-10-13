@@ -24,6 +24,9 @@ func TestForPathInternalDisk(t *testing.T) {
 	if !strings.HasPrefix(info.Name, "disk") {
 		t.Fatalf("whole-disk name %q", info.Name)
 	}
+	if info.MaxRead != 0 && (info.MaxRead < 4096 || info.MaxRead%512 != 0) {
+		t.Fatalf("largest read %d bytes: not a whole number of blocks", info.MaxRead)
+	}
 	a, err := src.Stats()
 	if err != nil {
 		t.Fatal(err)
