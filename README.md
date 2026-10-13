@@ -115,27 +115,30 @@ Three numbers govern what's in flight:
   data. `--slow-lane N` sets it.
 - **W, the flying reads:** reads of fresh regions (below).
 
-A reader that comes free goes, in this order:
+A file found slow is **quarantined**: qclone sends it no more reads unless it
+holds a place in the slow lane. A reader that comes free goes, in this order:
 
-1. **The slow lane:** while fewer than R slow reads are out, a slow region's
-   next chunk. These R slots are kept for slow regions whenever they have
-   work.
+1. **The slow lane:** R quarantined files at a time get reads, one read each,
+   chosen by fewest bytes left to copy. Each keeps its place until its slow
+   work is done, so files get finished rather than all read a little. Every
+   other slow file is paused. These R slots are kept for slow work whenever
+   there is any.
 2. **Flying reads:** while fewer than W are out, a fresh region's next chunk.
-   While fresh work waits, nothing else goes out ahead of it, so slow reads
-   back off to R as they finish (no read is ever canceled).
+   While fresh work waits, nothing else goes out ahead of it.
 3. **Tries,** when there's no fresh work: the first read of a region nobody
    has read yet, breadth first. Every open file's first region, then a new
    file's, then a level deeper in the open files: their middles, then their
    quarters, and so on. So a few tries sample whole files before any part is
-   looked at closely.
-4. **More slow reads,** in every slot left, but only while nothing fresh is
-   known and no try that might turn out fresh is still out. Until fresh data
-   turns up, a full queue costs nothing and spares the drive waiting on qclone
-   between reads.
+   looked at closely. A try that turns out slow finishes its read (no read is
+   ever canceled), and its file joins the quarantine.
 
-When everything left is slow, qclone rides the full queue to the end.
-`--no-lanes` turns all of this off and reads the way rclone does, to compare:
-`--readers` files at once, one read each, in order.
+Flying reads and tries share the Q - R slots the slow lane doesn't keep, and
+those stay open for exploring as long as anything in the source is left to
+look at. Only once the whole source has been explored and nothing is fresh
+does slow work fill every slot, to the end. Up to 1,024 files can be open at
+once (explored, paused or being read). `--no-lanes` turns all of this off and
+reads the way rclone does, to compare: `--readers` files at once, one read
+each, in order.
 
 Files go in hash order by default: of the next 1,024 files the walk has found,
 the one whose path hashes lowest goes next. Data written together usually sits
@@ -177,9 +180,9 @@ A full-screen ASCII display, redrawn four times a second:
 - the source and destination disks (model, interface, rates, time per read,
   queue depth, the disk's own error and retry counters)
 - one progress bar per file in flight, furthest along first, so the bars step
-  down. Files that are quarantined, or parked with no read in flight, are
-  grayed out, and a file quarantined for 8 frames in a row (2 seconds) moves
-  to the bottom. A file that was slow and is reading fresh data again is
+  down. Files that are quarantined (paused), or parked with no read in flight,
+  are grayed out, and a file quarantined for 8 frames in a row (2 seconds)
+  moves to the bottom. Files in the slow lane show normally. A file that was slow and is reading fresh data again is
   green, and goes gray again if it drops back into old data
 - the error count, the error file, and the last error
 

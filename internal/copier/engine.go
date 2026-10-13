@@ -12,12 +12,11 @@
 // Files are cut into regions (32 MiB), each judged on its own: unknown until a
 // read of it comes back, then fresh while its reads take less than StuckAfter
 // (50 ms), or slow, and quarantined, once one doesn't. Reads in flight never
-// exceed the queue length Q, measured at the start (calibrate.go). Within it,
-// pick hands out, in order: up to R reads of slow regions (the slow lane, R
-// measured, at most Q - 4); up to W flying reads of fresh regions (W tuned);
-// when there's no fresh work, tries of unknown regions, breadth first; and
-// until something fresh turns up, more slow reads in every slot left. Once
-// fresh work exists, slow reads back off to R as they finish.
+// exceed the queue length Q, measured at the start (calibrate.go). Slow files
+// are quarantined: only R of them at a time (the slow lane, R measured, at most
+// Q - 4), fewest bytes left first, get reads, one each; the rest are paused.
+// The other slots explore: W flying reads of fresh regions (W tuned), and when
+// there's no fresh work, tries of unknown regions, breadth first.
 package copier
 
 import (
@@ -75,6 +74,7 @@ const (
 	defaultQueue      = 32                     // a SATA drive's command queue, when nothing better is known
 	maxQueue          = 256                    // workers in the pool
 	fastReserve       = 4                      // R is at most Q - 4: slots always left for fresh reads
+	maxOpenFiles      = 1024                   // files open at once (two descriptors each): explored, paused, or being read
 	controlTick       = 20 * time.Millisecond  // marking stuck reads, stepping the tuners
 	dispatchTick      = 20 * time.Millisecond  // the dispatcher looks again at least this often
 	starvedAfter      = 100 * time.Millisecond // a lane short of work this long: nothing to measure
@@ -98,6 +98,7 @@ type Active struct {
 	Reading     bool // a read of it is in flight now
 	Quarantined bool // nothing fresh left in it, and some of it is slow: it moves only in the slow lane
 	Recovered   bool // it has had slow reads, and now a fresh region of it is being read
+	SlowLane    bool // it holds a place in the slow lane: its slow work is being read
 }
 
 // DeviceView is one disk as the display shows it.
@@ -159,6 +160,8 @@ type file struct {
 	refs                atomic.Int64
 	reads               atomic.Int64 // reads of it in flight now
 	flying              atomic.Int64 // of those, flying reads (fresh regions)
+	slowOut             atomic.Int64 // of those, slow-lane reads
+	inLane              atomic.Bool  // it holds one of the slow lane's R places
 	everSlow            atomic.Bool  // a read of it has been slow
 	regions             []*region    // set before the file is listed as active, then never changed
 	regionsLeft         int          // regions still with chunks to hand out (the dispatcher's own count)
@@ -210,9 +213,8 @@ type slot struct {
 	mu    sync.Mutex
 	r     *region
 	start time.Duration // from the run's start; < 0 when not reading
-	lane  int
-	stuck bool // counted in Engine.stuck and r.stuck now
-	was   bool // counted as stuck at some point: not a flying read
+	stuck bool          // counted in Engine.stuck and r.stuck now
+	was   bool          // counted as stuck at some point: not a flying read
 }
 
 type dirAttr struct {
@@ -266,11 +268,11 @@ type Engine struct {
 	slowLane   atomic.Int64 // R
 	slowOn     atomic.Bool  // the slow tuner is in use (Q leaves room for a slow lane)
 	inLane     [3]atomic.Int64
-	pending    atomic.Int64 // tries out that have neither come back nor gone stuck: maybe fresh
 	stuck      atomic.Int64 // reads in flight now that count as stuck
 	reading    atomic.Int64 // reads in flight now
 	peakStuck  atomic.Int64
 	quarantine atomic.Int64  // slow regions with chunks waiting
+	filling    atomic.Bool   // everything explored and nothing fresh: slow work has every slot
 	flyShort   atomic.Int64  // since when W couldn't be filled for lack of fresh work (nanos from start + 1); 0: it could
 	slowShort  atomic.Int64  // since when R wasn't in force or couldn't be filled; 0: it was
 	nudge      chan struct{} // tells the dispatcher something changed
@@ -291,8 +293,9 @@ type Engine struct {
 	want      chan chan job // a worker through the gate asks for a chunk
 	quit      chan struct{} // closed when the dispatcher has nothing more
 	workers   []slot
-	rr        int // the dispatcher's round-robin position
-	filesOpen int // files with regions still to hand out (the dispatcher's own count)
+	rr        int     // the dispatcher's round-robin position
+	lane      []*file // the files holding the slow lane's places (the dispatcher's own)
+	filesOpen int     // files with regions still to hand out (the dispatcher's own count)
 
 	mu      sync.Mutex
 	active  map[*file]struct{}
@@ -778,9 +781,13 @@ func (e *Engine) startFile(f *file) []*region {
 	return rs
 }
 
-// quarantined: nothing fresh left in f, and some of it is slow (stuck reads
-// out, or slow regions waiting), so it moves only in the slow lane.
+// quarantined: f is paused. Nothing fresh is left in it, some of it is slow
+// (stuck reads out, or slow regions waiting), and it doesn't hold a place in
+// the slow lane, so qclone sends it no reads.
 func quarantined(f *file) bool {
+	if f.inLane.Load() {
+		return false
+	}
 	slow := false
 	for _, r := range f.regions {
 		left := r.left.Load() > 0
@@ -881,52 +888,139 @@ func (e *Engine) dispatch(ctx context.Context) {
 // pick chooses the next chunk for a worker that's ready, within Q reads in
 // flight, in this order:
 //
-//  1. The slow lane: while fewer than R slow reads are out, a slow region's
-//     next chunk. These R slots are kept for slow regions whenever they have
-//     work, however many attempts are stuck elsewhere.
+//  1. The slow lane: while fewer than R slow reads are out, the next slow
+//     chunk of a file in the lane (laneRegion). These R slots are kept for
+//     slow work whenever there is any.
 //  2. Flying reads: while fewer than W are out, a fresh region's next chunk.
-//     When fresh work is waiting, nothing else goes out ahead of it: that's
-//     the quarantine, and slow reads back off to R as they finish.
+//     While fresh work waits, nothing else goes out ahead of it.
 //  3. With no fresh work: a try, the first read of a region nobody has read
 //     yet, breadth first (nextTry).
-//  4. With no fresh work, nothing left to try, and no try still out that
-//     might turn out fresh: more slow reads, in every slot left. Until
-//     something fresh turns up, a full queue costs nothing and spares the
-//     drive waiting on qclone between reads.
+//
+// Flying reads and tries share the Q - R slots the slow lane doesn't keep (all
+// Q when there's no slow work), and those slots stay theirs while anything is
+// left to explore, even when there's nothing to try this moment. A try that
+// turns out slow keeps its slot until its read is done; its file then waits in
+// quarantine. Only once the whole source has been explored and nothing is
+// fresh does slow work fill every slot (the lane holds up to Q files). With no
+// slow lane (R = 0, a queue of 4 or less), slow work fills the slots whenever
+// there's nothing else to do.
 func (e *Engine) pick(open *[]*region, walkDone *bool) (job, bool) {
 	inFly, inSlow, inTry := e.inLane[laneFly].Load(), e.inLane[laneSlow].Load(), e.inLane[laneTry].Load()
-	if inFly+inSlow+inTry >= e.queue.Load() {
+	q := e.queue.Load()
+	if inFly+inSlow+inTry >= q {
 		return job{}, false
 	}
 	if e.opt.NoLanes {
 		return e.pickInOrder(open, walkDone)
 	}
-	if inSlow < e.slowLane.Load() {
-		if r := e.choose(*open, slowRegion); r != nil {
-			return e.take(open, r, laneSlow), true
+	r := e.slowLane.Load()
+	fresh := e.choose(*open, freshRegion)
+	untriedLeft := e.choose(*open, untried) != nil
+	explorable := untriedLeft || !*walkDone                          // more to look at, now or later
+	now := untriedLeft || (!*walkDone && e.filesOpen < maxOpenFiles) // more to look at now
+	fill := fresh == nil && inFly == 0 && inTry == 0 && (!explorable || r == 0 && !now)
+	e.filling.Store(fill)
+	limit := r
+	if fill {
+		limit = q
+	}
+	if inSlow < limit {
+		if s := e.laneRegion(*open, limit); s != nil {
+			return e.take(open, s, laneSlow), true
 		}
 	}
-	if fresh := e.choose(*open, freshRegion); fresh != nil {
+	room := q
+	if e.choose(*open, slowRegion) != nil {
+		room = q - r
+	}
+	if inFly+inTry >= room {
+		return job{}, false
+	}
+	if fresh != nil {
 		if inFly < e.flying.Load() {
 			return e.take(open, fresh, laneFly), true
 		}
 		return job{}, false
 	}
-	if r := e.nextTry(open, walkDone); r != nil {
-		return e.take(open, r, laneTry), true
-	}
-	if inFly == 0 && e.pending.Load() == 0 {
-		if r := e.choose(*open, slowRegion); r != nil {
-			return e.take(open, r, laneSlow), true
-		}
+	if t := e.nextTry(open, walkDone); t != nil {
+		return e.take(open, t, laneTry), true
 	}
 	return job{}, false
 }
 
+// laneRegion picks the slow lane's next read. The lane holds up to R slow
+// files, chosen by fewest bytes left to copy, and each keeps its place until it
+// has no slow work left, so files get finished rather than all read a little.
+// Every other slow file is paused. Each file in the lane gets one read at a
+// time; only when fewer than R files have slow work does one get more, so the
+// lane stays full to the end.
+func (e *Engine) laneRegion(open []*region, r int64) *region {
+	keep := e.lane[:0]
+	for _, f := range e.lane {
+		if slowWork(f) {
+			keep = append(keep, f)
+		} else {
+			f.inLane.Store(false)
+		}
+	}
+	e.lane = keep
+	if int64(len(e.lane)) > r { // the lane shrank (R measured lower, or filling ended): keep the files nearest done
+		sort.SliceStable(e.lane, func(i, j int) bool { return bytesLeft(e.lane[i]) < bytesLeft(e.lane[j]) })
+		for _, f := range e.lane[r:] {
+			f.inLane.Store(false)
+		}
+		e.lane = e.lane[:r]
+	}
+	for int64(len(e.lane)) < r {
+		var best *file
+		for _, g := range open {
+			if f := g.f; !f.inLane.Load() && slowRegion(g) && (best == nil || bytesLeft(f) < bytesLeft(best)) {
+				best = f
+			}
+		}
+		if best == nil {
+			break
+		}
+		best.inLane.Store(true)
+		e.lane = append(e.lane, best)
+	}
+	for _, f := range e.lane {
+		if f.slowOut.Load() == 0 {
+			if g := slowChunk(f); g != nil {
+				return g
+			}
+		}
+	}
+	if int64(len(e.lane)) < r {
+		for _, f := range e.lane {
+			if g := slowChunk(f); g != nil {
+				return g
+			}
+		}
+	}
+	return nil
+}
+
+// slowChunk returns a region of f with slow work to hand out, or nil.
+func slowChunk(f *file) *region {
+	for _, g := range f.regions {
+		if slowRegion(g) {
+			return g
+		}
+	}
+	return nil
+}
+
+func slowWork(f *file) bool { return slowChunk(f) != nil }
+
+// bytesLeft is how much of f is still to be copied.
+func bytesLeft(f *file) int64 { return f.size - f.done.Load() }
+
 // nextTry picks a region nobody has read yet, breadth first across files and
 // within them: every open file's first region, then a new file's, then the
 // next level down in the open files (their middles, then their quarters, ...).
-// A region gets one try at a time. New files open while fewer than 2Q are open.
+// A region gets one try at a time. New files open while fewer than
+// maxOpenFiles are open.
 func (e *Engine) nextTry(open *[]*region, walkDone *bool) *region {
 	var best *region
 	for _, r := range *open {
@@ -937,7 +1031,7 @@ func (e *Engine) nextTry(open *[]*region, walkDone *bool) *region {
 			}
 		}
 	}
-	if (best == nil || best.rank > 0) && !*walkDone && e.filesOpen < 2*int(e.queue.Load()) {
+	if (best == nil || best.rank > 0) && !*walkDone && e.filesOpen < maxOpenFiles {
 		f, done := e.q.tryPop(time.Now())
 		if f != nil {
 			rs := e.startFile(f)
@@ -996,8 +1090,7 @@ func (e *Engine) note(open []*region) {
 		}
 	}
 	set(&e.flyShort, !fresh && e.inLane[laneFly].Load() < e.flying.Load())
-	// R is in force only while fresh work holds slow reads down to it.
-	set(&e.slowShort, !(fresh || e.inLane[laneFly].Load() > 0) || slow == 0)
+	set(&e.slowShort, slow == 0 || e.filling.Load())
 }
 
 // choose returns the next open region, in turn, that ok accepts.
@@ -1024,11 +1117,9 @@ func (e *Engine) take(open *[]*region, r *region, lane int) job {
 	}
 	r.inflight.Add(1)
 	e.inLane[lane].Add(1)
-	switch lane {
-	case laneSlow:
+	if lane == laneSlow {
 		e.stick(r)
-	case laneTry:
-		e.pending.Add(1)
+		r.f.slowOut.Add(1)
 	}
 	if r.exhausted() || r.f.failed.Load() || r.f.canceled.Load() {
 		for k := range *open {
@@ -1119,7 +1210,7 @@ func (e *Engine) beginRead(id int, r *region, lane int, now time.Duration) {
 	counted := lane == laneSlow
 	s := &e.workers[id]
 	s.mu.Lock()
-	s.r, s.lane, s.start, s.stuck, s.was = r, lane, now, counted, counted
+	s.r, s.start, s.stuck, s.was = r, now, counted, counted
 	s.mu.Unlock()
 	e.reading.Add(1)
 }
@@ -1142,9 +1233,6 @@ func (e *Engine) endRead(id int, now time.Duration) (wasStuck bool) {
 	if s.stuck {
 		e.unstick(s.r)
 	}
-	if s.lane == laneTry && !s.was {
-		e.pending.Add(-1) // came back fast
-	}
 	s.start, s.stuck = -1, false
 	e.reading.Add(-1)
 	return s.was
@@ -1159,9 +1247,6 @@ func (e *Engine) markStuck(now time.Duration) {
 		if s.start >= 0 && !s.stuck && now-s.start > e.stuckAfter {
 			s.stuck, s.was = true, true
 			e.stick(s.r)
-			if s.lane == laneTry {
-				e.pending.Add(-1) // went stuck: not fresh
-			}
 		}
 		s.mu.Unlock()
 	}
@@ -1170,8 +1255,11 @@ func (e *Engine) markStuck(now time.Duration) {
 // finished tells the dispatcher a chunk is done.
 func (e *Engine) finished(j job) {
 	j.f.reads.Add(-1)
-	if j.lane == laneFly {
+	switch j.lane {
+	case laneFly:
 		j.f.flying.Add(-1)
+	case laneSlow:
+		j.f.slowOut.Add(-1)
 	}
 	j.r.inflight.Add(-1)
 	e.inLane[j.lane].Add(-1)
@@ -1706,6 +1794,7 @@ func (e *Engine) Snapshot() Snapshot {
 		a := Active{Show: f.show, Size: f.size, Done: f.done.Load(), Age: now.Sub(f.started),
 			Reading: f.reads.Load() > 0, Quarantined: quarantined(f)}
 		a.Recovered = !a.Quarantined && f.everSlow.Load() && f.flying.Load() > 0
+		a.SlowLane = f.inLane.Load()
 		if f.meter != nil {
 			a.Rate, a.RateOK = f.meter.Rate(now)
 		}

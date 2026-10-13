@@ -118,9 +118,10 @@ func checkRun(t *testing.T, e *Engine, files int64, src, dst string) {
 }
 
 // One big file sits in an old region (200 ms a read, served in parallel);
-// sixteen fresh files take 10 ms a read. While fresh work is waiting, the slow
-// file keeps exactly its slow lane (4) and the fresh files go by in the flying
-// slots; once they're done, slow reads fill the queue.
+// sixteen fresh files take 10 ms a read. While there's fresh work and more to
+// explore, the slow file gets only the slow lane's 4 slots (it's the only slow
+// file, so it may have all 4); once everything is explored and nothing fresh
+// is left, it fills the queue.
 func TestFreshFilesGoByTheSlowLane(t *testing.T) {
 	base := t.TempDir()
 	src := filepath.Join(base, "s")
@@ -143,13 +144,13 @@ func TestFreshFilesGoByTheSlowLane(t *testing.T) {
 		t.Errorf("the slow file had up to %d reads at once while fresh work remained; want its slow lane of 4", d.slowBeforeFastDone)
 	}
 	if d.perMax["a-slow.bin"] < 12 || d.allMax > 16 {
-		t.Errorf("slow file up to %d at once, %d in all; with nothing fresh left it should fill the queue of 16, and no more", d.perMax["a-slow.bin"], d.allMax)
+		t.Errorf("slow file up to %d at once, %d in all; with everything explored and nothing fresh it should fill the queue of 16, and no more", d.perMax["a-slow.bin"], d.allMax)
 	}
 }
 
-// Old files fill every slot while nothing fresh is known. Once a fresh file
-// turns up, slow reads back off to the slow lane (4) as they finish, and stay
-// there while fresh work lasts.
+// Old files: the slow lane's 4 slots read them, the other 4 explore (and get
+// stuck on old files too). Once a fresh file turns up, slow reads stay at the
+// slow lane's 4 while fresh work lasts.
 func TestSlowBacksOffWhenFreshTurnsUp(t *testing.T) {
 	base := t.TempDir()
 	src := filepath.Join(base, "s")
@@ -182,9 +183,9 @@ func TestSlowBacksOffWhenFreshTurnsUp(t *testing.T) {
 			most = max(most, s.inSlow)
 		}
 	}
-	t.Logf("before anything fresh: up to %d reads at once; once fresh work turned up: at most %d slow reads (over %v)", d.allMax, most, to.Sub(from).Round(time.Millisecond))
-	if d.allMax != 8 {
-		t.Errorf("at most %d reads at once; old data alone should fill the queue of 8, and no more", d.allMax)
+	t.Logf("up to %d reads at once; once fresh work turned up: at most %d slow reads (over %v)", d.allMax, most, to.Sub(from).Round(time.Millisecond))
+	if d.allMax > 8 {
+		t.Errorf("%d reads at once; the queue is 8", d.allMax)
 	}
 	if to.Sub(from) < 200*time.Millisecond {
 		t.Fatalf("fresh phase too short to judge (%v)", to.Sub(from))
@@ -300,20 +301,24 @@ func TestQueueNotMeasuredWithoutFreshData(t *testing.T) {
 }
 
 // The display's file list learns from the snapshot which files are
-// quarantined: the slow file, once found slow; never the fresh ones.
+// quarantined (paused): slow files waiting for the slow lane (of 1 here);
+// never the fresh ones.
 func TestSnapshotMarksQuarantinedFiles(t *testing.T) {
 	base := t.TempDir()
 	src := filepath.Join(base, "s")
-	specs := []spec{{"a-slow.bin", 8 << 16, 0}}
+	var specs []spec
+	for i := 0; i < 4; i++ {
+		specs = append(specs, spec{fmt.Sprintf("a-slow-%d.bin", i), 4 << 16, 0})
+	}
 	for i := 0; i < 4; i++ {
 		specs = append(specs, spec{fmt.Sprintf("b-%d.bin", i), 4 << 16, 0})
 	}
 	makeTree(t, src, specs)
-	d := newDrive(func(s string, _ int64) bool { return strings.HasPrefix(s, "a-") }, 200*time.Millisecond, 10*time.Millisecond, 16)
+	d := newDrive(func(s string, _ int64) bool { return strings.HasPrefix(s, "a-") }, 100*time.Millisecond, 10*time.Millisecond, 16)
 	var mu sync.Mutex
 	marked := map[string]bool{}
 	dst := filepath.Join(base, "d")
-	e := runPolled(t, []string{src + "/", dst}, lanes(filepath.Join(base, "e.txt"), 4, 4, 16, plan.OrderDFS), d.read, func(_ time.Time, s Snapshot) {
+	e := runPolled(t, []string{src + "/", dst}, lanes(filepath.Join(base, "e.txt"), 4, 1, 8, plan.OrderDFS), d.read, func(_ time.Time, s Snapshot) {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, a := range s.Active {
@@ -322,9 +327,15 @@ func TestSnapshotMarksQuarantinedFiles(t *testing.T) {
 			}
 		}
 	})
-	checkRun(t, e, 5, src, dst)
-	if !marked["a-slow.bin"] {
-		t.Error("the slow file was never shown as quarantined")
+	checkRun(t, e, 8, src, dst)
+	n := 0
+	for name := range marked {
+		if strings.HasPrefix(name, "a-") {
+			n++
+		}
+	}
+	if n < 2 {
+		t.Errorf("%d slow files were shown as quarantined; with a slow lane of 1, most should wait", n)
 	}
 	for name := range marked {
 		if strings.HasPrefix(name, "b-") {
@@ -356,5 +367,85 @@ func TestSnapshotMarksRecoveredFiles(t *testing.T) {
 	checkRun(t, e, 1, src, dst)
 	if !recovered {
 		t.Error("the file was never shown as recovered while its fresh regions were read")
+	}
+}
+
+// The lane's choice: up to r slow files, fewest bytes left first, each kept
+// until its slow work is done; one read each, unless fewer than r files have
+// slow work.
+func TestLanePicksFewestBytesLeft(t *testing.T) {
+	e := &Engine{}
+	var open []*region
+	mk := func(size, done int64) *file {
+		f := &file{size: size}
+		f.done.Store(done)
+		r := &region{f: f, todo: ranges{{done, size - done}}}
+		r.lastSlow.Store(true)
+		r.proven.Store(true)
+		f.regions = []*region{r}
+		open = append(open, r)
+		return f
+	}
+	big, small, mid := mk(100, 0), mk(30, 10), mk(60, 20) // 100, 20 and 40 bytes left
+	next := func() *file {
+		if r := e.laneRegion(open, 2); r != nil {
+			r.f.slowOut.Add(1)
+			return r.f
+		}
+		return nil
+	}
+	if f := next(); f != small {
+		t.Fatalf("first pick has %d bytes left; want the file with the fewest (20)", bytesLeft(f))
+	}
+	if f := next(); f != mid {
+		t.Fatalf("second pick has %d bytes left; want 40", bytesLeft(f))
+	}
+	if f := next(); f != nil {
+		t.Fatalf("a third read went out (%d bytes left) with both lane files' reads still out", bytesLeft(f))
+	}
+	small.regions[0].todo = nil // small's slow work is done
+	small.slowOut.Store(0)
+	if f := next(); f != big || small.inLane.Load() || !big.inLane.Load() {
+		t.Fatalf("after the smallest finished, the lane took %v; want the remaining file", f)
+	}
+	mid.regions[0].todo, big.regions[0].todo = nil, ranges{{0, 100}}
+	mid.slowOut.Store(0)
+	if f := next(); f != big {
+		t.Fatalf("with fewer slow files than the lane, the one left should get another read")
+	}
+}
+
+// With a slow lane of 1, while there's more to explore only one slow file at
+// a time gets slow-lane reads; once everything is explored and nothing is
+// fresh, slow reads fill the queue (5).
+func TestQuarantineThenFill(t *testing.T) {
+	base := t.TempDir()
+	src := filepath.Join(base, "s")
+	var specs []spec
+	for i := 0; i < 12; i++ {
+		specs = append(specs, spec{fmt.Sprintf("a-%02d.bin", i), 6 << 16, 0})
+	}
+	makeTree(t, src, specs)
+	var mu sync.Mutex
+	exploring, filled := 0, 0
+	dst := filepath.Join(base, "d")
+	e := runPolled(t, []string{src + "/", dst}, lanes(filepath.Join(base, "e.txt"), 4, 1, 5, plan.OrderDFS),
+		func(string, int64, int) error { time.Sleep(80 * time.Millisecond); return nil },
+		func(_ time.Time, s Snapshot) {
+			mu.Lock()
+			defer mu.Unlock()
+			if s.InTry > 0 {
+				exploring = max(exploring, s.InSlow)
+			} else {
+				filled = max(filled, s.InSlow)
+			}
+		})
+	checkRun(t, e, 12, src, dst)
+	t.Logf("slow-lane reads at once: at most %d while exploring, %d after", exploring, filled)
+	if exploring > 1 {
+		t.Errorf("%d slow-lane reads at once while there was more to explore; the lane is 1", exploring)
+	}
+	if filled < 4 {
+		t.Errorf("only %d slow-lane reads at once after everything was explored; slow work should fill the queue of 5", filled)
 	}
 }

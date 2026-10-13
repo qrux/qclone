@@ -34,10 +34,11 @@ documented at <code>4db68a6</code>). Everything in v1 to v3 still holds unless t
 2026-10-13, quoted below.</p>
 
 <div class="note"><p><b>In one line:</b> each 32&nbsp;MiB of a file is a region, judged fresh or slow by its reads. Reads in
-flight never exceed a queue length Q measured at the start. Within it, a slow lane of R reads (measured, at most Q&nbsp;&minus;&nbsp;4)
-is kept for slow regions; W flying reads take fresh regions; when there's no fresh work, tries probe unknown regions breadth
-first; and until something fresh turns up, slow reads fill every slot left. Once fresh work exists, slow reads back off to R.
-Demo on the simulated drive: 48&nbsp;s in hash order, no errors, byte-identical.</p></div>
+flight never exceed a queue length Q measured at the start. Slow files are quarantined: only R of them (the slow lane, R
+measured, at most Q&nbsp;&minus;&nbsp;4), fewest bytes left first, get reads, one each; the rest are paused. The other
+Q&nbsp;&minus;&nbsp;R slots explore: W flying reads take fresh regions, and with no fresh work, tries probe unknown regions breadth
+first. Only once the whole source is explored and nothing is fresh does slow work fill the queue. Demo on the simulated drive:
+48&nbsp;s in hash order, no errors, byte-identical.</p></div>
 
 <h2>1. What was asked</h2>
 <p>The v3 design capped stuck reads at 16 beside an uncapped flying number. Q pointed out it couldn't hold: any read can turn
@@ -74,9 +75,8 @@ The conversation that followed, in Q's words:</p>
   <tr><td>Lanes</td><td><code>pick</code>, <code>nextTry</code>, <code>take</code></td>
       <td>Every read goes out in a lane: <i>slow</i> (counted as stuck from the start), <i>flying</i> (a fresh region), or
       <i>try</i> (the first read of an unknown region). In-flight counts are kept per lane. Section 3.1 has the rules.</td></tr>
-  <tr><td>Pending tries</td><td><code>Engine.pending</code></td>
-      <td>Tries that have neither come back nor gone stuck: they might be fresh, so slow reads don't fill the queue while
-      any is out (3.2).</td></tr>
+  <tr><td>Quarantine</td><td><code>laneRegion</code>, <code>file.inLane</code>, <code>Engine.lane</code></td>
+      <td>The R files holding the slow lane's places, fewest bytes left first; every other slow file is paused (3.1).</td></tr>
   <tr><td>Queue measured</td><td><code>internal/copier/calibrate.go</code></td>
       <td>Before copying, the dispatcher takes files from the walk and reads 4&nbsp;KiB of each until one comes back fast, then
       reads scattered 4&nbsp;KiB pieces of it at 1, 2, 4, 8, 12, 16, 24, 32, 48 and 64 at once, 150&nbsp;ms each; Q is the
@@ -135,26 +135,34 @@ The conversation that followed, in Q's words:</p>
 <h2>3. Choices made, and why</h2>
 
 <h3>3.1 What a free reader does (<code>pick</code>)</h3>
+<p>Q's definition, from a screenshot where the first version spread 32 slow reads over 64 files at 3&nbsp;kB/s each: "Quarantine
+means that the file is marked&mdash;by qclone&mdash;as 'being slow', and only R lanes get consumed. Suppose R is 4. Then, only 4
+files get to queue commands. The rest are 'paused' by qclone. This leaves NCQ - R lanes to explore other files. If those other
+files get slow, then they also get pushed to the back (and qclone emits no more reads for them). Prioritize (i.e., which R files
+are chosen out of the quarantine set) based on absolute-bytes-to-completion (not %)." And on filling the queue with slow reads:
+"the filling only happens if the entire source has been reviewed/explored, and there are NO fast files. As long as there are any
+files to explore, keep Q - R lanes open."</p>
 <ol>
-  <li><b>The slow lane:</b> while fewer than R slow reads are out, a slow region's next chunk. These R slots stay with slow
-      regions whenever they have work, however many failed tries are stuck elsewhere (Q's "as long as S &gt; R").</li>
+  <li><b>The slow lane</b> (<code>laneRegion</code>): R quarantined files hold places, chosen by fewest bytes left to copy, and
+      each keeps its place until its slow work is done. Each gets one read at a time; only when fewer than R files have slow work
+      does one get more, so the lane stays full. Every other slow file is paused.</li>
   <li><b>Flying reads:</b> while fewer than W are out, a fresh region's next chunk. While fresh work waits, nothing else goes
-      out ahead of it. That is the quarantine: slow reads beyond R aren't replaced as they finish, so they back off to R and
-      their slots go to fresh reads. Nothing is ever canceled.</li>
+      out ahead of it.</li>
   <li><b>Tries,</b> only when there's no fresh work: the untried region of lowest rank across open files (every open file's
-      start, then a new file's, then the next level down: middles, quarters, ...). One try per region at a time. New files
-      open while fewer than 2Q files are open.</li>
-  <li><b>More slow reads</b> in every slot left, only while nothing fresh is known, nothing is flying, and no try is pending.
-      This is Q's "until we find a faster one, more slow readers doesn't hurt": the next command is already queued at the
-      drive.</li>
+      start, then a new file's, then the next level down: middles, quarters, ...). One try per region at a time. A try that turns
+      out slow finishes its read; its file joins the quarantine.</li>
 </ol>
+<p>Flying reads and tries share the Q&nbsp;&minus;&nbsp;R slots the lane doesn't keep (all Q when there's no slow work), and keep
+them while anything is left to explore. Only once the walk has ended, every region has been tried and nothing is fresh does the
+lane grow to Q files and slow work fill every slot. With no slow lane (R&nbsp;=&nbsp;0, a queue of 4 or less), slow work fills
+the slots whenever there's nothing else to do, so it can't wait forever.</p>
 
-<h3>3.2 Pending tries (found by a test)</h3>
-<p>A first version filled the queue with slow reads whenever no region was known fresh. In
-<code>TestFreshFilesGoByTheSlowLane</code> that fired in the instant the fresh files' first reads were out but not yet back: the
-slow file jumped to 15 reads, then took 200&nbsp;ms to drain. Now a try counts as pending until it comes back or goes stuck, and
-rule 4 waits for no pending tries. The test passed five runs in a row afterwards, and asserts the slow lane holds at 4 (plus
-the try that found the file slow) while fresh work remains.</p>
+<h3>3.2 Slow work fills the queue only at the end</h3>
+<p>A first version filled every free slot with slow reads whenever nothing fresh was known, reading Q's earlier "until we find
+a faster one, more slow readers doesn't hurt" too broadly; Q's screenshot showed the result, 32 reads spread over 64 files. A
+second version took the fill out entirely. The rule now is Q's: fill only once everything has been explored. A test caught one
+more gap on the way: a fill triggered while fresh files' first reads were out but not yet back, which held the slow file at 15
+reads just before fresh data arrived; the fill now waits for no tries to be out.</p>
 
 <h3>3.3 The ceilings</h3>
 <ul>
@@ -162,7 +170,9 @@ the try that found the file slow) while fresh work remains.</p>
   <li><b>R &le; Q &minus; 4</b>, Q's rule for the pathological case, applied always: at least 4 slots are left for fresh reads.
       A queue of 4 or less has no slow lane; slow regions are then read only when nothing fresh is left (rule 4).</li>
   <li><b>W &le; Q.</b> No other ceiling; the tuner stops where more stops paying.</li>
-  <li><b>Open files &lt; 2Q</b>: tries in a folder of old files would otherwise open file after file, each left half-done.</li>
+  <li><b>Open files &le; 1,024</b> (two descriptors each): exploring opens files, and each one found slow stays open, paused.
+      A first cap of 2Q (64) stopped exploring long before the source was explored, which is where Q's real run sat: 64 files
+      open, all quarantined. Past 1,024 open files, exploring waits for the lane to finish some.</li>
 </ul>
 
 <h3>3.4 Why measure Q this way</h3>
@@ -190,7 +200,7 @@ the old one grinds in the slow lane (<code>TestRegionsAreJudgedApart</code>).</p
 
 <h2>5. What was verified, and how</h2>
 <ul>
-  <li><b><code>make test</code></b>: <code>go vet</code>, then 66 tests with the race detector, all passing (the diagnostic is
+  <li><b><code>make test</code></b>: <code>go vet</code>, then 68 tests with the race detector, all passing (the diagnostic is
       skipped by design). New:
     <ul>
       <li><code>TestFreshFilesGoByTheSlowLane</code>: a slow file (200&nbsp;ms reads, served in parallel) and 16 fresh files
@@ -212,6 +222,10 @@ the old one grinds in the slow lane (<code>TestRegionsAreJudgedApart</code>).</p
           <code>TestChartScaleOnlyWidens</code>), <code>TestChartFillsItsWidth</code> (10 minutes of scanning, then 5 of
           copying: every column in use), <code>TestLadder</code> (even log spacing), and <code>TestSettled</code> for the
           meter.</li>
+      <li><code>TestLanePicksFewestBytesLeft</code>: the lane's choice, without timing: fewest bytes left first, one read
+          each, a file kept until its slow work is done, a lone file given more reads.
+          <code>TestQuarantineThenFill</code>: 12 old files, a lane of 1, a queue of 5: at most 1 slow-lane read at a time
+          while exploring, 5 once everything was explored.</li>
       <li><code>TestQueueMeasured</code>: a stand-in drive that serves 8 reads at a time measures as 8.
           <code>TestQueueNotMeasuredWithoutFreshData</code>: all-slow data leaves Q at 32.</li>
     </ul></li>
@@ -220,8 +234,8 @@ the old one grinds in the slow lane (<code>TestRegionsAreJudgedApart</code>).</p
   <li><b><code>make tuner-diag</code></b>:
     <table>
       <tr><th>Run</th><th>Time</th><th>Queue</th><th>On average in flight</th><th>Most stuck</th></tr>
-      <tr><td>hash order</td><td>48&nbsp;s</td><td>16, measured</td><td>14.0 slow, 1.0 trying, 0.1 flying</td><td>16</td></tr>
-      <tr><td>dfs order</td><td>48&nbsp;s</td><td>24, measured</td><td>21.8 slow, 1.2 trying</td><td>24</td></tr>
+      <tr><td>hash order</td><td>48&nbsp;s</td><td>16, measured</td><td>14.5 slow, 0.9 trying</td><td>16</td></tr>
+      <tr><td>dfs order</td><td>48&nbsp;s</td><td>24, measured</td><td>21.9 slow, 1.2 trying</td><td>24</td></tr>
       <tr><td><code>--no-lanes</code> (4 files, one 1&nbsp;MiB read each)</td><td>258&nbsp;s</td><td>4, set</td><td>2.3 flying</td><td>4</td></tr>
     </table>
     Stuck reads never exceeded the queue. v3 took 46&nbsp;s; the 2&nbsp;s difference is mostly calibration. Neither tuner moved:
