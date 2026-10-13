@@ -182,7 +182,10 @@ A full-screen ASCII display, redrawn four times a second:
 - one progress bar per file in flight, furthest along first, so the bars step
   down. Files that are quarantined (paused), or parked with no read in flight,
   are grayed out, and a file quarantined for 8 frames in a row (2 seconds)
-  moves to the bottom. Files in the slow lane show normally. A file that was slow and is reading fresh data again is
+  moves to the bottom. Files in the slow lane show normally. Rates have one
+  decimal and sizes are all in kB with thousands commas, each column aligned
+  down the list; a long path keeps its folders from the top and loses the
+  middle of the file name (start and extension stay). A file that was slow and is reading fresh data again is
   green, and goes gray again if it drops back into old data
 - the error count, the error file, and the last error
 

@@ -104,7 +104,12 @@ The conversation that followed, in Q's words:</p>
       for 8 frames in a row (2&nbsp;s at four frames a second) goes below the rest, in the same order. The header counts the
       quarantined files. Then: "if a file hits a fast region after being slow, make it green in the file list. If it drop
       down again, make it gray." A file is green while it has had a slow read and a flying read of it (a fresh region) is
-      in flight, and not quarantined; it's gray again once quarantined.</td></tr>
+      in flight, and not quarantined; it's gray again once quarantined. Then, on the columns: "101 kB/s should read as
+      101.0 kB/s, so it lines up", sizes spanning kB, MB and GB should use the smallest unit with thousands commas, and long
+      names should keep the folders and lose the middle of the file name. Rates now always have one decimal with units padded
+      to one width (<code>RateCol</code>); sizes are all kB with commas (<code>KB</code>); both columns are right-aligned to
+      the widest value on screen; paths are shortened by <code>FitPath</code>: folders from the top, the file name's start and
+      end around "...", and folders nearest the name collapse to "..." only when they'd leave the name under 20 columns.</td></tr>
   <tr><td>Speed chart</td><td><code>internal/ui/history.go</code> (<code>window</code>), <code>render.go</code>
       (<code>Render</code>, <code>chart</code>, <code>ladder</code>); <code>rate.Meter.Settled</code></td>
       <td>From Q's screenshot of a real run: most rows were solid fill below 2&nbsp;MB/s, and the left two thirds of the chart
@@ -200,7 +205,7 @@ the old one grinds in the slow lane (<code>TestRegionsAreJudgedApart</code>).</p
 
 <h2>5. What was verified, and how</h2>
 <ul>
-  <li><b><code>make test</code></b>: <code>go vet</code>, then 68 tests with the race detector, all passing (the diagnostic is
+  <li><b><code>make test</code></b>: <code>go vet</code>, then 72 tests with the race detector, all passing (the diagnostic is
       skipped by design). New:
     <ul>
       <li><code>TestFreshFilesGoByTheSlowLane</code>: a slow file (200&nbsp;ms reads, served in parallel) and 16 fresh files

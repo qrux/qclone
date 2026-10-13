@@ -390,3 +390,82 @@ func TestChartFillsItsWidth(t *testing.T) {
 		t.Errorf("with 1000 columns: span %d, per %g, columns 699/700 %g/%g", span, per, cols[699].rate, cols[700].rate)
 	}
 }
+
+func TestRateColLinesUp(t *testing.T) {
+	cases := map[float64]string{101e3: "101.0 kB/s", 83.4e3: "83.4 kB/s", 6.93e3: "6.9 kB/s", 1.3e6: "1.3 MB/s",
+		999.96e3: "1.0 MB/s", 500: "500.0  B/s", 1e-6: "0.1  B/s"}
+	for v, want := range cases {
+		got := RateCol(v)
+		if got != want {
+			t.Errorf("RateCol(%g) = %q, want %q", v, got, want)
+		}
+		if from := len(got) - strings.Index(got, "."); from != 7 {
+			t.Errorf("RateCol(%g) = %q: the decimal point is %d from the end, want 7 like every other", v, got, from)
+		}
+	}
+}
+
+func TestKB(t *testing.T) {
+	cases := map[int64]string{0: "0 kB", 300: "1 kB", 262_144: "262 kB", 2_880_000: "2,880 kB", 1_880_000_000: "1,880,000 kB"}
+	for n, want := range cases {
+		if got := KB(n); got != want {
+			t.Errorf("KB(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestFitPath(t *testing.T) {
+	long := "photos/2011/a-ridiculously-long-file-name-from-a-camera-export-0001.jpg"
+	got := FitPath(long, 50)
+	if utf8.RuneCountInString(got) != 50 || !strings.HasPrefix(got, "photos/2011/a-ridic") || !strings.HasSuffix(got, "export-0001.jpg") || !strings.Contains(got, "...") {
+		t.Errorf("FitPath(long name, 50) = %q: want the folders whole, the name's start and end around ...", got)
+	}
+	deep := "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z/a-long-file-name-here-xxxxxxxxxx.mov"
+	got = FitPath(deep, 40)
+	if utf8.RuneCountInString(got) > 40 || !strings.HasPrefix(got, "a/b/") || !strings.Contains(got, "/.../") || !strings.HasSuffix(got, ".mov") {
+		t.Errorf("FitPath(deep, 40) = %q: want the top folders, then .../, then the name's start and end", got)
+	}
+	if got := FitPath("short/name.txt", 40); got != "short/name.txt" {
+		t.Errorf("a path that fits changed: %q", got)
+	}
+	for n := 0; n < 90; n++ {
+		for _, p := range []string{long, deep, "x", "dir/" + strings.Repeat("y", 200), strings.Repeat("d/", 50) + "f"} {
+			if got := FitPath(p, n); utf8.RuneCountInString(got) > n {
+				t.Fatalf("FitPath(%q, %d) = %q, %d columns", p, n, got, utf8.RuneCountInString(got))
+			}
+		}
+	}
+}
+
+// The file list's rate and size columns line up whatever the units.
+func TestFileListColumnsLineUp(t *testing.T) {
+	s := fakeSnapshot(time.Now())
+	s.Active = []copier.Active{
+		{Show: "a.bin", Size: 2_910_000, Done: 2_880_000, Rate: 101e3, RateOK: true, Reading: true, Age: time.Minute},
+		{Show: "b.bin", Size: 265_000, Done: 262_000, Rate: 6.93e3, RateOK: true, Reading: true, Age: time.Minute},
+		{Show: "c.bin", Size: 1_880_000_000, Done: 1_020_000_000, Rate: 1.3e6, RateOK: true, Reading: true, Age: time.Minute},
+		{Show: "d.bin", Size: 3_000, Done: 0, Reading: true, Age: 20 * time.Second},
+	}
+	var dots, ofs []int
+	for _, l := range Render(Frame{W: 140, H: 60}, s, NewHistory(s.Start)) {
+		if !strings.Contains(l, ".bin") {
+			continue
+		}
+		of := strings.Index(l, " of ")
+		ofs = append(ofs, of)
+		if i := strings.Index(l, "/s"); i > 0 {
+			dots = append(dots, i-strings.LastIndex(l[:i], "."))
+		}
+		if dots != nil && len(ofs) > 1 && of != ofs[0] {
+			t.Errorf("\" of \" at column %d, want %d like the first row:\n%s", of, ofs[0], l)
+		}
+	}
+	if len(ofs) != 4 {
+		t.Fatalf("found %d file rows", len(ofs))
+	}
+	for _, d := range dots {
+		if d != dots[0] {
+			t.Errorf("rates' decimal points don't line up: %v", dots)
+		}
+	}
+}

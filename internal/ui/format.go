@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Sizes and rates are decimal (kB, MB, GB), as Finder and drive makers use.
@@ -184,4 +185,81 @@ func Clean(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// RateCol formats a rate for the file list's column: always one decimal, and a
+// unit padded to one width ("  B/s", " kB/s", " MB/s"), so right-aligned rates
+// line up on the decimal point. A positive rate never shows as 0.0.
+func RateCol(bps float64) string {
+	units := []string{"  B/s", " kB/s", " MB/s", " GB/s", " TB/s"}
+	v, i := bps, 0
+	for v >= 999.95 && i < len(units)-1 {
+		v /= 1000
+		i++
+	}
+	if bps > 0 && v < 0.1 {
+		v = 0.1
+	}
+	return fmt.Sprintf("%.1f%s", v, units[i])
+}
+
+// KB formats a byte count in kB (1,000 bytes) with thousands commas, so a
+// right-aligned column of sizes lines up digit for digit whatever their size.
+// A positive count shows as at least 1 kB.
+func KB(n int64) string {
+	k := (n + 500) / 1000
+	if n > 0 && k == 0 {
+		k = 1
+	}
+	return Count(k) + " kB"
+}
+
+// FitPath shortens a path to n columns. The file name gives way first: its
+// start and its end (with the extension) stay, around "...". Directories are
+// kept from the top of the hierarchy; when they leave the name less than 20
+// columns, the ones nearest the name give way to a single "...".
+func FitPath(p string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(p) <= n {
+		return p
+	}
+	parts := strings.Split(p, "/")
+	name, dirs := parts[len(parts)-1], parts[:len(parts)-1]
+	minName := min(utf8.RuneCountInString(name), 20)
+	for keep := len(dirs); keep >= 0; keep-- {
+		d := append([]string(nil), dirs[:keep]...)
+		if keep < len(dirs) {
+			d = append(d, "...")
+		}
+		prefix := strings.Join(d, "/")
+		if prefix != "" {
+			prefix += "/"
+		}
+		if room := n - utf8.RuneCountInString(prefix); room >= minName {
+			return prefix + squeeze(name, room)
+		}
+	}
+	return squeeze(name, n)
+}
+
+// squeeze fits a file name into w columns, keeping its start and its end (the
+// extension and some of what comes before it) around "...".
+func squeeze(s string, w int) string {
+	r := []rune(s)
+	if len(r) <= w {
+		return s
+	}
+	if w < 5 {
+		return TruncLeft(s, w)
+	}
+	tail := (w - 3) / 2
+	if dot := strings.LastIndexByte(s, '.'); dot > 0 {
+		if ext := utf8.RuneCountInString(s[dot:]); ext > tail && ext <= w-3-2 {
+			tail = ext
+		}
+	}
+	head := w - 3 - tail
+	return string(r[:head]) + "..." + string(r[len(r)-tail:])
 }

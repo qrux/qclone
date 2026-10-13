@@ -707,35 +707,54 @@ func (r *renderer) files(room int) []*line {
 	// that's quarantined, or has no read in flight (parked behind others),
 	// is grayed out; one that was slow and is reading fresh data again is
 	// green, until it's quarantined again.
+	//
+	// The rate and size columns are right-aligned to the widest value on
+	// screen: rates with one decimal and units of one width, sizes all in kB
+	// with thousands commas, so digits line up down the column.
+	type row struct {
+		a                 copier.Active
+		frac              float64
+		rate, done, total string
+		rateSt, num, name style
+		fill              style
+	}
+	var rows []row
+	wRate, wDone, wTotal := 0, 0, 0
 	for _, a := range r.h.sortFiles(s.Active)[:show] {
-		l := r.nl().add(plain, "  ")
-		frac := 0.0
+		w := row{a: a, done: KB(a.Done), total: KB(a.Size)}
 		if a.Size > 0 {
-			frac = float64(a.Done) / float64(a.Size)
+			w.frac = float64(a.Done) / float64(a.Size)
 		}
 		idle := a.Quarantined || !a.Reading
-		fill, num, name := green, bold, plain
+		w.fill, w.num, w.name = green, bold, plain
 		switch {
 		case a.Recovered:
-			fill, num, name = green, bgreen, green
+			w.fill, w.num, w.name = green, bgreen, green
 		case idle:
-			fill, num, name = gray, gray, gray
+			w.fill, w.num, w.name = gray, gray, gray
 		}
-		bar(l, barW, frac, fill)
-		l.add(name, fmt.Sprintf(" %6s  ", Percent(frac)))
 		switch {
 		case a.RateOK:
-			l.add(num, fmt.Sprintf("%11s", Rate(a.Rate)))
+			w.rate, w.rateSt = RateCol(a.Rate), w.num
 		case a.Age < 1500*time.Millisecond:
-			l.add(gray, fmt.Sprintf("%11s", "starting"))
+			w.rate, w.rateSt = "starting", gray
 		case idle:
-			l.add(gray, fmt.Sprintf("%11s", "wait "+Ago(a.Age)))
+			w.rate, w.rateSt = "wait "+Ago(a.Age), gray
 		default:
-			l.add(yellow, fmt.Sprintf("%11s", "wait "+Ago(a.Age)))
+			w.rate, w.rateSt = "wait "+Ago(a.Age), yellow
 		}
-		sizes := fmt.Sprintf("  %9s of %-9s  ", Bytes(a.Done), Bytes(a.Size))
-		l.add(gray, sizes)
-		l.add(name, TruncLeft(Clean(a.Show), r.W-l.w))
+		wRate = max(wRate, len(w.rate))
+		wDone = max(wDone, len(w.done))
+		wTotal = max(wTotal, len(w.total))
+		rows = append(rows, w)
+	}
+	for _, w := range rows {
+		l := r.nl().add(plain, "  ")
+		bar(l, barW, w.frac, w.fill)
+		l.add(w.name, fmt.Sprintf(" %6s  ", Percent(w.frac)))
+		l.add(w.rateSt, fmt.Sprintf("%*s", wRate, w.rate))
+		l.add(gray, fmt.Sprintf("  %*s of %*s  ", wDone, w.done, wTotal, w.total))
+		l.add(w.name, FitPath(Clean(w.a.Show), r.W-l.w))
 		out = append(out, l)
 	}
 	if show < n {
