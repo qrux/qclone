@@ -738,7 +738,8 @@ func (r *renderer) files(room int) []*line {
 	}
 	// Furthest along first; quarantined files sink after a while. A file
 	// that's quarantined, or has no read in flight (parked behind others),
-	// is grayed out.
+	// is grayed out; one that was slow and is reading fresh data again is
+	// green, until it's quarantined again.
 	for _, a := range r.h.sortFiles(s.Active)[:show] {
 		l := r.nl().add(plain, "  ")
 		frac := 0.0
@@ -747,7 +748,10 @@ func (r *renderer) files(room int) []*line {
 		}
 		idle := a.Quarantined || !a.Reading
 		fill, num, name := green, bold, plain
-		if idle {
+		switch {
+		case a.Recovered:
+			fill, num, name = green, bgreen, green
+		case idle:
 			fill, num, name = gray, gray, gray
 		}
 		bar(l, barW, frac, fill)

@@ -332,3 +332,29 @@ func TestSnapshotMarksQuarantinedFiles(t *testing.T) {
 		}
 	}
 }
+
+// A file whose start is old and whose middle is fresh is reported as
+// recovered while its fresh region is read.
+func TestSnapshotMarksRecoveredFiles(t *testing.T) {
+	base := t.TempDir()
+	src := filepath.Join(base, "s")
+	makeTree(t, src, []spec{{"big.bin", 4 << 20, 0}}) // 4 regions of 1 MiB, 16 chunks each
+	slowAt := func(_ string, off int64) bool { return off < 1<<20 }
+	d := newDrive(slowAt, 200*time.Millisecond, 20*time.Millisecond, 48)
+	o := lanes(filepath.Join(base, "e.txt"), 4, 2, 12, plan.OrderDFS)
+	o.RegionSize = 1 << 20
+	var mu sync.Mutex
+	recovered := false
+	dst := filepath.Join(base, "d")
+	e := runPolled(t, []string{src + "/", dst}, o, d.read, func(_ time.Time, s Snapshot) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, a := range s.Active {
+			recovered = recovered || a.Recovered
+		}
+	})
+	checkRun(t, e, 1, src, dst)
+	if !recovered {
+		t.Error("the file was never shown as recovered while its fresh regions were read")
+	}
+}

@@ -97,6 +97,7 @@ type Active struct {
 	Age         time.Duration
 	Reading     bool // a read of it is in flight now
 	Quarantined bool // nothing fresh left in it, and some of it is slow: it moves only in the slow lane
+	Recovered   bool // it has had slow reads, and now a fresh region of it is being read
 }
 
 // DeviceView is one disk as the display shows it.
@@ -156,6 +157,8 @@ type file struct {
 	done                atomic.Int64
 	refs                atomic.Int64
 	reads               atomic.Int64 // reads of it in flight now
+	flying              atomic.Int64 // of those, flying reads (fresh regions)
+	everSlow            atomic.Bool  // a read of it has been slow
 	regions             []*region    // set before the file is listed as active, then never changed
 	regionsLeft         int          // regions still with chunks to hand out (the dispatcher's own count)
 	key, seq            uint64       // the queue's order: path hash (or seq), then the order found
@@ -1015,6 +1018,9 @@ func (e *Engine) take(open *[]*region, r *region, lane int) job {
 	r.left.Store(r.todo.total())
 	r.f.refs.Add(1)
 	r.f.reads.Add(1)
+	if lane == laneFly {
+		r.f.flying.Add(1)
+	}
 	r.inflight.Add(1)
 	e.inLane[lane].Add(1)
 	switch lane {
@@ -1079,6 +1085,7 @@ func slowTunerConfig(max int) tuner.Config {
 
 // stick counts one more read of r as stuck.
 func (e *Engine) stick(r *region) {
+	r.f.everSlow.Store(true)
 	r.stuck.Add(1)
 	n := e.stuck.Add(1)
 	for {
@@ -1125,7 +1132,11 @@ func (e *Engine) endRead(id int, now time.Duration) (wasStuck bool) {
 	if s.start < 0 {
 		return s.was
 	}
-	s.r.lastSlow.Store(now-s.start > e.stuckAfter)
+	slow := now-s.start > e.stuckAfter
+	s.r.lastSlow.Store(slow)
+	if slow {
+		s.r.f.everSlow.Store(true)
+	}
 	s.r.proven.Store(true)
 	if s.stuck {
 		e.unstick(s.r)
@@ -1158,6 +1169,9 @@ func (e *Engine) markStuck(now time.Duration) {
 // finished tells the dispatcher a chunk is done.
 func (e *Engine) finished(j job) {
 	j.f.reads.Add(-1)
+	if j.lane == laneFly {
+		j.f.flying.Add(-1)
+	}
 	j.r.inflight.Add(-1)
 	e.inLane[j.lane].Add(-1)
 	e.poke()
@@ -1689,6 +1703,7 @@ func (e *Engine) Snapshot() Snapshot {
 	for f := range e.active {
 		a := Active{Show: f.show, Size: f.size, Done: f.done.Load(), Age: now.Sub(f.started),
 			Reading: f.reads.Load() > 0, Quarantined: quarantined(f)}
+		a.Recovered = !a.Quarantined && f.everSlow.Load() && f.flying.Load() > 0
 		if f.meter != nil {
 			a.Rate, a.RateOK = f.meter.Rate(now)
 		}

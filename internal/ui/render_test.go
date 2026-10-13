@@ -284,8 +284,8 @@ func TestChartScaleOnlyWidens(t *testing.T) {
 }
 
 // The file list runs furthest along first. Quarantined and parked files are
-// grayed out, and a file quarantined for sinkAfter frames in a row goes to the
-// bottom.
+// grayed out, a file reading fresh data after being slow is green, and a file
+// quarantined for sinkAfter frames in a row goes to the bottom.
 func TestFileListOrder(t *testing.T) {
 	s := fakeSnapshot(time.Now())
 	s.Active = []copier.Active{
@@ -294,38 +294,51 @@ func TestFileListOrder(t *testing.T) {
 		{Show: "a-reading-80.bin", Size: 100, Done: 80, Reading: true, Age: time.Minute},
 		{Show: "e-quarantined-10.bin", Size: 100, Done: 10, Quarantined: true, Age: time.Minute},
 		{Show: "d-parked-90.bin", Size: 100, Done: 90, Age: time.Minute},
+		{Show: "f-recovered-30.bin", Size: 100, Done: 30, Reading: true, Recovered: true, Age: time.Minute},
 	}
 	h := NewHistory(s.Start)
 	f := Frame{W: 120, H: 60, Color: true}
-	order := func() (names []string, grayed map[string]bool) {
-		grayed = map[string]bool{}
+	order := func() (names []string, color map[string]string) {
+		color = map[string]string{}
 		for _, l := range Render(f, s, h) {
 			for _, a := range s.Active {
 				if strings.Contains(l, a.Show) {
-					names = append(names, a.Show[:1])
-					grayed[a.Show[:1]] = strings.Contains(l, "\x1b[90m"+a.Show)
+					k := a.Show[:1]
+					names = append(names, k)
+					switch {
+					case strings.Contains(l, "\x1b[90m"+a.Show):
+						color[k] = "gray"
+					case strings.Contains(l, "\x1b[32m"+a.Show):
+						color[k] = "green"
+					default:
+						color[k] = "plain"
+					}
 				}
 			}
 		}
-		return names, grayed
+		return names, color
 	}
-	names, grayed := order()
-	if got := strings.Join(names, ""); got != "dacbe" {
-		t.Errorf("first frame: order %s, want by progress: dacbe", got)
+	names, color := order()
+	if got := strings.Join(names, ""); got != "dacfbe" {
+		t.Errorf("first frame: order %s, want by progress: dacfbe", got)
 	}
-	for k, want := range map[string]bool{"a": false, "b": false, "c": true, "d": true, "e": true} {
-		if grayed[k] != want {
-			t.Errorf("file %s grayed %v, want %v", k, grayed[k], want)
+	for k, want := range map[string]string{"a": "plain", "b": "plain", "c": "gray", "d": "gray", "e": "gray", "f": "green"} {
+		if color[k] != want {
+			t.Errorf("file %s is %s, want %s", k, color[k], want)
 		}
 	}
 	for i := 2; i < sinkAfter; i++ {
 		order()
 	}
-	if names, _ := order(); strings.Join(names, "") != "dabce" {
-		t.Errorf("after %d frames quarantined: order %s, want the quarantined ones last: dabce", sinkAfter, strings.Join(names, ""))
+	if names, _ := order(); strings.Join(names, "") != "dafbce" {
+		t.Errorf("after %d frames quarantined: order %s, want the quarantined ones last: dafbce", sinkAfter, strings.Join(names, ""))
 	}
-	s.Active[1].Quarantined = false // c is back in fresh data
-	if names, _ := order(); strings.Join(names, "") != "dacbe" {
-		t.Errorf("once c is out of quarantine: order %s, want dacbe", strings.Join(names, ""))
+	s.Active[1].Quarantined, s.Active[1].Recovered = false, true // c is back in fresh data
+	if names, color := order(); strings.Join(names, "") != "dacfbe" || color["c"] != "green" {
+		t.Errorf("once c is out of quarantine: order %s, c %s; want dacfbe, c green", strings.Join(names, ""), color["c"])
+	}
+	s.Active[5].Recovered, s.Active[5].Quarantined = false, true // f drops back into old data
+	if _, color := order(); color["f"] != "gray" {
+		t.Errorf("f back in quarantine is %s, want gray", color["f"])
 	}
 }

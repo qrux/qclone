@@ -102,7 +102,9 @@ The conversation that followed, in Q's words:</p>
       samples in a row, get sorted at the bottom of the list." Built that way: furthest along first (ties: older first);
       grayed when quarantined (nothing fresh left in it, some of it slow) or with no read in flight; a file quarantined
       for 8 frames in a row (2&nbsp;s at four frames a second) goes below the rest, in the same order. The header counts the
-      quarantined files.</td></tr>
+      quarantined files. Then: "if a file hits a fast region after being slow, make it green in the file list. If it drop
+      down again, make it gray." A file is green while it has had a slow read and a flying read of it (a fresh region) is
+      in flight, and not quarantined; it's gray again once quarantined.</td></tr>
   <tr><td>Tests</td><td><code>internal/copier/lanes_test.go</code> (was <code>stuck_test.go</code>)</td>
       <td>Section 5.</td></tr>
   <tr><td>Makefile, README</td><td></td>
@@ -168,7 +170,7 @@ the old one grinds in the slow lane (<code>TestRegionsAreJudgedApart</code>).</p
 
 <h2>5. What was verified, and how</h2>
 <ul>
-  <li><b><code>make test</code></b>: <code>go vet</code>, then 62 tests with the race detector, all passing (the diagnostic is
+  <li><b><code>make test</code></b>: <code>go vet</code>, then 63 tests with the race detector, all passing (the diagnostic is
       skipped by design). New:
     <ul>
       <li><code>TestFreshFilesGoByTheSlowLane</code>: a slow file (200&nbsp;ms reads, served in parallel) and 16 fresh files
@@ -182,8 +184,10 @@ the old one grinds in the slow lane (<code>TestRegionsAreJudgedApart</code>).</p
       <li><code>TestNoLanesReadsLikeRclone</code>: one read per file, at most 4 in all.</li>
       <li><code>TestBreadthFirst</code>: the descent order, and every index exactly once for 0 to 199.</li>
       <li><code>TestFileListOrder</code>: order by progress, graying, sinking after 8 frames, and rising again when a file
-          leaves quarantine. <code>TestSnapshotMarksQuarantinedFiles</code>: in a real run the slow file is reported
-          quarantined and the fresh ones never are.</li>
+          leaves quarantine, green for a recovered file and gray again when it drops back.
+          <code>TestSnapshotMarksQuarantinedFiles</code>: in a real run the slow file is reported quarantined and the fresh ones
+          never are. <code>TestSnapshotMarksRecoveredFiles</code>: a file with an old first region is reported recovered while
+          its fresh regions are read.</li>
       <li><code>TestQueueMeasured</code>: a stand-in drive that serves 8 reads at a time measures as 8.
           <code>TestQueueNotMeasuredWithoutFreshData</code>: all-slow data leaves Q at 32.</li>
     </ul></li>
