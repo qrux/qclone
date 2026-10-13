@@ -510,8 +510,8 @@ func (r *renderer) tuner() []*line {
 	fly := r.tunerLine(" FLYING ", s.Tuner, "flying reads", "")
 	var slow *line
 	if s.Filling {
-		slow = r.nl().add(bcyan, " SLOW   ").add(plain, fmt.Sprintf("%d of %d", s.Queue-s.Reserve, s.Queue)).
-			add(gray, fmt.Sprintf(": everything's been tried and nothing is fresh; %d kept for probes", s.Reserve))
+		slow = r.nl().add(bcyan, " SLOW   ").add(plain, "filling the queue").
+			add(gray, fmt.Sprintf(": everything's been tried and nothing is fresh; probes first on %d slots", s.Reserve))
 	} else {
 		slow = r.tunerLine(" SLOW   ", s.SlowTuner, "slow reads", "no slow lane: the queue is too short to keep one")
 	}

@@ -21,7 +21,8 @@
 // The other slots explore: W flying reads of fresh regions (W tuned); when
 // there's no fresh work, tries of unknown regions, breadth first; and with
 // nothing to try, probes, which read slow regions again, stalest verdict first.
-// 8 slots (the reserve) are never slow work's, so probing never stops.
+// 8 slots (the reserve) are never the slow lane's, and once slow work fills
+// the queue, probes still come first on 8, so probing never stops.
 package copier
 
 import (
@@ -78,7 +79,7 @@ const (
 	defaultRegion     = 32 << 20
 	defaultQueue      = 32                     // a SATA drive's command queue, when nothing better is known
 	maxQueue          = 256                    // workers in the pool
-	probeReserve      = 8                      // slots slow work never gets (half a queue of 16 or less): R is at most Q - 8
+	probeReserve      = 8                      // slots kept for probing (half a queue of 16 or less): R is at most Q - 8
 	maxOpenFiles      = 1024                   // files open at once (two descriptors each): explored, paused, or being read
 	controlTick       = 20 * time.Millisecond  // marking stuck reads, stepping the tuners
 	dispatchTick      = 20 * time.Millisecond  // the dispatcher looks again at least this often
@@ -145,8 +146,8 @@ type Snapshot struct {
 	QueueHow                                         string       // "measured", "set", or "default" (no fresh data to measure)
 	SlowLane                                         int          // R
 	InFly, InSlow, InTry, InProbe                    int          // reads in flight in each lane
-	Reserve                                          int          // slots slow work never gets
-	Filling                                          bool         // everything explored and nothing fresh: slow work has every slot but the reserve
+	Reserve                                          int          // slots kept for probing: never the slow lane's, and probes first once slow work fills the queue
+	Filling                                          bool         // everything explored and nothing fresh: slow work fills the queue, probes first on the reserve
 	Probed, ProbedFresh                              int64        // probes finished, and of those, the ones that came back fresh
 	Sweep                                            int          // the probes' current pass over the slow regions, from 1 (0: no probe yet)
 	SweepDone, SweepOf                               int          // slow regions judged again this pass, of all of them
@@ -287,7 +288,7 @@ type Engine struct {
 	reading    atomic.Int64 // reads in flight now
 	peakStuck  atomic.Int64
 	quarantine atomic.Int64  // slow regions with chunks waiting
-	filling    atomic.Bool   // everything explored and nothing fresh: slow work has every slot but the reserve
+	filling    atomic.Bool   // everything explored and nothing fresh: slow work fills the queue, probes first on the reserve
 	chunkHow   string        // where the chunk size came from (Snapshot.ChunkHow)
 	probed     atomic.Int64  // probes finished
 	probeFresh atomic.Int64  // of those, the ones that came back fresh
@@ -942,18 +943,18 @@ func (e *Engine) dispatch(ctx context.Context) {
 //     yet, breadth first (nextTry).
 //  4. With nothing to try: a probe, a slow region read again to see whether
 //     it's still slow, stalest verdict first (nextProbe); at most the
-//     reserve's 8 at once.
+//     reserve's 8 at once. Once slow work fills the queue, probes come
+//     before it.
 //
 // Flying reads, tries and probes share the Q - R slots the slow lane doesn't
 // keep (all Q when there's no slow work), and those slots stay theirs while
 // anything is left to explore, even when there's nothing to try this moment. A
 // try that turns out slow keeps its slot until its read is done; its file then
 // waits in quarantine. Once the whole source has been explored and nothing is
-// fresh, slow work fills every slot but the reserve (the lane holds up to
-// Q - 8 files), and the reserve keeps probing: a verdict is one read at one
-// moment, and a region judged slow may read fast now. With no slow lane
-// (R = 0), slow work fills up to the reserve whenever there's nothing else to
-// do.
+// fresh, slow work fills the queue, but probes come first on the reserve's 8
+// slots, so probing never stops: a verdict is one read at one moment, and a
+// region judged slow may read fast now. With no slow lane (R = 0), slow work
+// fills the queue that way whenever there's nothing else to do.
 func (e *Engine) pick(open *[]*region, walkDone *bool) (job, bool) {
 	inFly, inSlow, inTry, inProbe := e.inLane[laneFly].Load(), e.inLane[laneSlow].Load(), e.inLane[laneTry].Load(), e.inLane[laneProbe].Load()
 	q := e.queue.Load()
@@ -975,7 +976,16 @@ func (e *Engine) pick(open *[]*region, walkDone *bool) (job, bool) {
 	e.filling.Store(fill)
 	slots := r // the slow lane's
 	if fill {
-		slots = q - keep
+		// The reserve's slots go to probes first. What they can't use
+		// (nothing left to probe that hasn't a read out) slow work may
+		// have, so no slot sits idle at the end of a run; a probe that
+		// turns up waits only for the next read to finish.
+		if inProbe < keep {
+			if p := e.nextProbe(*open); p != nil {
+				return e.take(open, p, laneProbe), true
+			}
+		}
+		slots = q - inProbe
 	}
 	if inSlow < slots {
 		if s := e.laneRegion(*open, slots); s != nil {
@@ -1006,8 +1016,9 @@ func (e *Engine) pick(open *[]*region, walkDone *bool) (job, bool) {
 	return job{}, false
 }
 
-// reserve is how many of q slots slow work never gets: probeReserve, or half
-// a queue of 16 or less, so a short queue still has a slow lane.
+// reserve is how many of q slots the slow lane never gets, and probes come
+// first on once slow work fills the queue: probeReserve, or half a queue of
+// 16 or less, so a short queue still has a slow lane.
 func reserve(q int64) int64 { return min(probeReserve, q/2) }
 
 // nextProbe picks a slow region to read again: the one whose verdict is

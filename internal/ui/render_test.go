@@ -488,7 +488,7 @@ func TestFillAndProbesShown(t *testing.T) {
 	joined := stripANSI(strings.Join(lines, "\n"))
 	for _, want := range []string{
 		"24 slow + 8 probing x 64K",
-		"SLOW   24 of 32: everything's been tried and nothing is fresh; 8 kept for probes",
+		"SLOW   filling the queue: everything's been tried and nothing is fresh; probes first on 8 slots",
 		"PROBES 8 out   pass 2: 41.0% of 12,900 slow regions   17,342 probed, 3 fresh",
 		"61 ops/s of 64K",
 	} {

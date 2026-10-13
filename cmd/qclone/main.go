@@ -35,9 +35,9 @@ Files already at DST with the same size and modification time are skipped.
 
 flags:
 Each 32 MiB of a file is a region, judged by its reads: fresh while they come
-back within 50 ms, slow (quarantined) once one doesn't. 8 slots are always
-kept from slow reads: once there's nothing new to look at, they probe slow
-regions again, oldest verdict first, in case they read fast now.
+back within 50 ms, slow (quarantined) once one doesn't. Once there's nothing
+new to look at, 8 slots probe slow regions again, oldest verdict first, in
+case they read fast now; slow reads never take those slots from them.
 
   -j, --readers N      flying reads at the start (default 4): reads of fresh
                        regions. Raised 4 at a time while that makes them faster

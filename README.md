@@ -120,8 +120,8 @@ Three numbers govern what's in flight:
 - **R, the slow lane:** how many reads of slow regions go on at once while
   there's fresh work too. It's measured like the flying reads below, from 4,
   and is at most Q - 8 (half of a queue of 16 or less): those 8 slots, the
-  **reserve**, are never slow work's, so there's always room for fresh data,
-  tries and probes. `--slow-lane N` sets it.
+  **reserve**, are never the slow lane's, so there's always room for fresh
+  data, tries and probes. `--slow-lane N` sets it.
 - **W, the flying reads:** reads of fresh regions (below).
 
 A file found slow is **quarantined**: qclone sends it no more reads unless it
@@ -149,8 +149,10 @@ holds a place in the slow lane. A reader that comes free goes, in this order:
 Flying reads, tries and probes share the Q - R slots the slow lane doesn't
 keep, and those stay open for exploring as long as anything in the source is
 left to look at. Once the whole source has been explored and nothing is fresh,
-slow work fills every slot but the reserve, to the end, while the reserve keeps
-probing, pass after pass over the slow regions. Up to 1,024 files can be open
+slow work fills the queue, to the end, but probes come first on the reserve's 8
+slots, pass after pass over the slow regions. A slot the probes can't use
+(everything slow already has a read out) goes to slow work rather than sitting
+idle. Up to 1,024 files can be open
 at once (explored, paused or being read). `--no-lanes` turns all of this off and
 reads the way rclone does, to compare: `--readers` files at once, one read
 each, in order.
@@ -195,8 +197,8 @@ A full-screen ASCII display, redrawn four times a second:
 - the reads in flight in each lane (flying, slow, trying, probing), the queue
   and how it was found, the slow regions waiting, and each tuner's test in
   progress or its last verdict. While slow work fills the queue, the slow line
-  says so ("24 of 32: everything's been tried and nothing is fresh; 8 kept for
-  probes"); once probing has begun, a line shows the probes out, how far the
+  says so ("filling the queue: everything's been tried and nothing is fresh;
+  probes first on 8 slots"); once probing has begun, a line shows the probes out, how far the
   current pass over the slow regions has got, and how many came back fresh
 - the source and destination disks (model, interface, rates, the size of each
   op, time per read, queue depth, the disk's own error and retry counters). The
