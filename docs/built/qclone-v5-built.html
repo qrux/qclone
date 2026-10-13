@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qclone v5 as built</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#5f6368; --bg:#ffffff; --code:#f4f4f6; --rule:#d9d9de; --accent:#0a5bd3; --warn:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e8e8ea; --muted:#a1a1a8; --bg:#161618; --code:#232327; --rule:#38383d; --accent:#6aa5ff; --warn:#ff8a80; } }
+  body { font: 16px/1.55 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--fg); background: var(--bg); max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.8rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.3rem; margin-top: 2.2rem; border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
+  h3 { font-size: 1.05rem; margin-top: 1.4rem; }
+  .meta { color: var(--muted); margin-top: 0; }
+  code, pre { font: 14px/1.45 ui-monospace, Menlo, monospace; background: var(--code); border-radius: 4px; }
+  code { padding: 0 .25em; }
+  pre { padding: .7rem .9rem; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: 15px; }
+  th, td { border: 1px solid var(--rule); padding: .35rem .5rem; text-align: left; vertical-align: top; }
+  th { background: var(--code); }
+  .note { border-left: 3px solid var(--accent); padding: .2rem .8rem; color: var(--muted); }
+  .warn { border-left: 3px solid var(--warn); padding: .2rem .8rem; }
+</style>
+</head>
+<body>
+
+<h1>qclone v5, as built</h1>
+<p class="meta">2026-10-13 &middot; repo <code>~/proj/qrux/qclone</code> (github.com/qrux/qclone) &middot; describes <code>main</code> as of the
+commit that adds this version of the document &middot; not yet released (the Homebrew tap still serves 0.1.0) &middot; written by the Claude
+Code session that built it</p>
+
+<p class="note">This covers what changed after <a href="qclone-v4-built.html">qclone-v4-built.html</a> (code at <code>1c2a91d</code>,
+documented at <code>9353e46</code>). Everything in v1 to v4 still holds unless this document says otherwise. There was no spec: the
+design came out of a conversation with Q on 2026-10-13, starting from screenshots of v4 running on the real drive, and Q's words are
+quoted below. Code: <code>f7a0368</code> (one command per read, the reserve, probes, R judged on every read, the bridged drive),
+then <code>130aafb</code> (probes first on the reserve, rather than holding it empty).</p>
+
+<div class="note"><p><b>In short:</b> v4 on the real drive quarantined nearly every file and filled the queue with slow reads,
+because each 256&nbsp;KiB read reached the drive as four 64&nbsp;KiB commands. 32 reads were about 128 commands for a drive that
+holds 32, and every try waited a second or more in macOS's queue behind the slow lane. The 50&nbsp;ms clock timed that wait, so
+every region read as slow, whatever its data. v5 makes <b>one read one command</b>: the chunk is the largest read the source disk
+takes at once, read from IOKit. A <b>reserve of 8 slots</b> is never the slow lane's, and once there's nothing new to try it
+<b>probes</b> slow regions again, stalest verdict first; when slow work fills the queue at the end, probes still come first on those
+8 slots. R's tuner is now judged on <b>every read</b>, not just the slow
+lane's own, and the two tuners take turns. A new simulated drive (<code>--simulate bridged</code>) reproduces v4's failure and shows
+the fix.</p></div>
+
+<h2>1. What was asked</h2>
+<ul>
+  <li><b>The screenshot.</b> v4 on the real drive showed <code>READS 32 slow x 256K, 32 stuck</code>, <code>FLYING 4, waiting for
+      work</code>, <code>SLOW 28, waiting for work</code>, <code>FILES 32 reads on 467 files, 435 quarantined</code>. Q: "Why are 28
+      slots jammed with slow crap, but only 400+ quarantined? I thought we were going to keep 1024 files open. I expect to see R slow
+      slots (unless R = 28??), and Q-R 'explore' slots."</li>
+  <li><b>"How could it think it's done?"</b> On the TOTAL line: 123&nbsp;GB of 555&nbsp;GB, 24,209 of 24,664 files, 137,235
+      unchanged. Then: "Unless there are only ~400 files left, accounting for ~400 GB?" (There were: 455 files, 432&nbsp;GB.)</li>
+  <li><b>Keep slots open, always.</b> "I believe it. Those are all the files that rsync failed to copy. But, that's beside the
+      point. Why not leave 8 slots open, always? So, try 8 files at the halfway mark, see if they're fast; if not, quarantine those,
+      then try another 8 files at the halfway mark, etc. They're already quarantined, so it can't possibly eat up more of the 1,024.
+      This involves more logic, and a lot more switching, but opens up the possibility that not all of those 400 GB is slow..."</li>
+  <li><b>The plan, approved.</b> Proposed in reply and approved with "go": (1) command-sized chunks, read from IOKit; (2) 8 slots
+      reserved always, for fresh reads, then untried regions, then stalest-first re-probes, with the fill stopping at Q&nbsp;&minus;&nbsp;8
+      (half the queue for a queue of 16 or less); (3) R's tuner judged on the source's total throughput; (4) a display that shows the
+      reserve and says when slow work has filled everything else.</li>
+</ul>
+
+<h2>2. What the v4 screen showed, and why</h2>
+<ul>
+  <li><b>It was the end-of-run fill, not the lanes.</b> 32 slow reads with R&nbsp;=&nbsp;28 is only possible with the fill on: the
+      walk had ended, every 32&nbsp;MiB region of every unfinished file had had one read, and none was fresh. The lane grew to
+      Q&nbsp;=&nbsp;32 files with one read each: 32 reading + 435 paused = 467.</li>
+  <li><b>467 was everything left.</b> 1,024 is a ceiling on open files, not a target. The walk ran out first.</li>
+  <li><b>FLYING 4 and SLOW 28 were the tuners' settings,</b> neither in force during the fill (hence both "waiting for work"). They
+      summed to 32 by coincidence, and nothing on screen said "filling".</li>
+  <li><b>R stood at its ceiling of 28</b> (Q&nbsp;&minus;&nbsp;4). It starts at 4, so that was six kept steps (the screenshot didn't
+      show its history). R's tuner was judged on the slow
+      lane's own reads, so taking the drive's time from the tries counted as a gain. With 4 tries out, that share alone is worth
+      +33% (4&rarr;8), +12% (8&rarr;12) and +7% (12&rarr;16). Noise and drift in 3-second windows of lumpy slow reads clear a 5% bar
+      for the rest.</li>
+  <li><b>Every try waited behind the slow lane.</b> One 256&nbsp;KiB read was about 4 commands on this drive (v4 &sect;6), so 28 slow
+      reads were about 112 commands against 32 slots. A try's commands waited in macOS behind about 80 others. At the 35&ndash;97
+      commands a second the drive did, that's 1&ndash;2&nbsp;s before the drive saw them. The 50&nbsp;ms line timed the whole wait,
+      so every try came back slow, and its file was quarantined.</li>
+  <li><b>"Explored" was thin.</b> One read per region: about 12,900 regions in 432&nbsp;GB, about 3.2&nbsp;GB sampled (0.8%), all of
+      it judged by the queue's clock.</li>
+  <li><b>The fill was a trap.</b> A region turns fresh only when a read comes back under 50&nbsp;ms. With 32 reads (about 128
+      commands) queued, none could, so nothing could ever look fresh again.</li>
+</ul>
+<p>The simulator's flaw named in v4 &sect;8.3 (one shared queue, so fresh reads wait behind slow ones and count as slow) turned out
+to be the real drive's behavior once commands overflow into macOS.</p>
+
+<h2>3. What was built</h2>
+<table>
+  <tr><th>Piece</th><th>Where</th><th>What it does</th></tr>
+  <tr><td>The disk's largest read</td><td><code>internal/devstat/devstat_darwin.go</code>: <code>tc_max_read</code>,
+      <code>Info.MaxRead</code></td>
+      <td>The most bytes one read command carries, from the limits the kernel splits by (section 4.1).</td></tr>
+  <tr><td>One command per read</td><td><code>internal/copier/engine.go</code>: <code>commandChunk</code></td>
+      <td>With no <code>--chunk</code>, the chunk is the source disk's largest read: at most 256&nbsp;KiB, in whole 4&nbsp;KiB, at
+      least 16&nbsp;KiB. <code>Snapshot.ChunkHow</code> says where it came from.</td></tr>
+  <tr><td>The reserve</td><td><code>reserve</code>, <code>probeReserve</code>, <code>pick</code>, <code>setQueue</code></td>
+      <td>8 slots (half a queue of 16 or less): R is at most Q&nbsp;&minus;&nbsp;8, and when slow work fills the queue, probes come
+      first on 8 slots. Replaces v4's <code>fastReserve</code> of 4.</td></tr>
+  <tr><td>Probes</td><td><code>nextProbe</code>, <code>laneProbe</code>, <code>region.judged</code>, <code>file.probing</code></td>
+      <td>A fourth lane: a slow region read again, the stalest verdict first (section 4.3).</td></tr>
+  <tr><td>Passes</td><td><code>note</code>; <code>sweepFrom</code>, <code>sweeps</code></td>
+      <td>Counts how far the probes have got through the slow regions, for the display.</td></tr>
+  <tr><td>R judged on every read</td><td><code>worker</code>, <code>slowTunerConfig</code></td>
+      <td>R's tuner records every clean read, and waits 2&nbsp;s after a change before measuring (section 4.4).</td></tr>
+  <tr><td>Turns</td><td><code>internal/tuner/tuner.go</code>: <code>Probe.Wait</code>, <code>Busy</code>; <code>control</code></td>
+      <td>Neither tuner starts a test while the other is testing (section 4.5).</td></tr>
+  <tr><td>Display</td><td><code>internal/ui/render.go</code> (<code>readersText</code>, <code>tuner</code>, <code>probes</code>,
+      <code>diskStats</code>), <code>format.go</code> (<code>OpSize</code>), <code>tui.go</code> (<code>Summary</code>)</td>
+      <td>Section 4.6.</td></tr>
+  <tr><td>The bridged drive</td><td><code>internal/sim/sim.go</code>: <code>Bridged</code>, <code>Model.read</code>,
+      <code>Model.command</code></td>
+      <td><code>--simulate bridged</code> (section 4.7).</td></tr>
+  <tr><td>Flags, README</td><td><code>cmd/qclone/main.go</code>, <code>README.md</code></td>
+      <td><code>--chunk</code> defaults to the disk's largest read; <code>--simulate bridged</code>; help for
+      <code>--slow-lane</code> and <code>--queue</code> updated.</td></tr>
+  <tr><td>Diagnostic</td><td><code>internal/copier/diag_test.go</code>, <code>make tuner-diag</code></td>
+      <td>Adds two runs through the bridged drive: 256&nbsp;KiB reads (v4) and one command per read (v5), each with the number of
+      fresh files ever quarantined and what the probes found.</td></tr>
+</table>
+
+<h2>4. How it works now</h2>
+
+<h3>4.1 The disk's largest read (<code>tc_max_read</code>)</h3>
+<p>macOS cuts a read into commands no bigger than limits the drivers below a disk publish in the I/O Registry:
+<code>IOMaximumByteCountRead</code>, <code>IOMaximumBlockCountRead</code> (in the disk's own blocks),
+<code>IOMaximumSegmentCountRead</code> and <code>IOMaximumSegmentByteCountRead</code>. Each is looked up the way the kernel does:
+on the entry itself, then the nearest one above it. qclone takes the smallest of: the byte count; the block count times the block
+size; and the segment count times the smaller of the segment size and a page (a buffer's pages needn't be physically contiguous). It
+does this twice, from the volume's media (as the file system splits its reads) and from the disk's driver (as the driver splits them
+again), and keeps the lower. The block size comes from the whole-disk media, below the driver, since that's the unit the driver
+counts in.</p>
+<p>On this Mac's internal disk that gives 1&nbsp;MiB, which matches what the disk's own counters show (section 8). On the
+WD&nbsp;Blue's enclosure, v4's counters showed about 64&nbsp;KiB per op; what IOKit publishes there is yet to be seen (section
+9.1).</p>
+
+<h3>4.2 One command per read, and the reserve</h3>
+<ul>
+  <li><b>The chunk</b> is the source disk's largest read, at most 256&nbsp;KiB (v4's chunk, and enough for fresh data), in whole
+      4&nbsp;KiB, at least 16&nbsp;KiB. With several source disks, the smallest. With none known, 256&nbsp;KiB. <code>--chunk</code>
+      still sets it.</li>
+  <li><b>Q now counts commands,</b> since a read is one. 32 reads in flight is 32 commands for a 32-slot drive, so nothing waits in
+      macOS, and a read's time is the drive's own.</li>
+  <li><b>The reserve</b> is <code>min(8, Q/2)</code>: 8 for any queue over 16. R's ceiling is Q less the reserve (24 for a queue of 32;
+      v4: 28). When everything has been explored and nothing is fresh, slow work fills the queue as in v4, but a free slot goes to a
+      probe first while fewer than 8 are out and there's anything to probe. A slot the probes can't use goes to slow work, so none
+      sits idle at the end of a run, and a probe that turns up waits only for the next read to finish (on the real drive, with 32 old
+      commands finishing about 60 a second, a few tens of milliseconds). A queue of 1 has no slow lane (v4: a queue of 4 or less had
+      none).</li>
+</ul>
+
+<h3>4.3 What a free reader does (<code>pick</code>)</h3>
+<ol>
+  <li><b>The slow lane,</b> as in v4: while fewer than R slow-lane reads are out, the next slow chunk of a file in the lane.</li>
+  <li><b>Flying reads,</b> as in v4: while fewer than W are out, a fresh region's next chunk.</li>
+  <li><b>Tries,</b> as in v4: with no fresh work, the untried region of lowest breadth-first rank.</li>
+  <li><b>Probes, new:</b> with nothing to try, and fewer than the reserve (8) out, a slow region read again. It goes to the one whose
+      verdict is oldest (the time its last read finished), with no read of it out now, in a file with no other probe out. A probe is
+      an ordinary read in its own lane: judged by its time like any read, so a region that reads fast now turns fresh and the flying
+      reads take it; it copies what it reads, so probing costs no bytes, only the order files finish in.</li>
+</ol>
+<p>Flying reads, tries and probes share the slots the slow lane doesn't keep: Q&nbsp;&minus;&nbsp;R while there's slow work, all Q
+otherwise. Once the walk has ended, every region has been tried, no try is out and nothing is fresh, slow work fills the queue, with
+probes first on the reserve's 8 slots, ahead of the slow lane. A pass ends when every slow region has been judged again since the pass began,
+by a probe or by the slow lane's own reads, and the next begins.</p>
+<p>Q's numbers from the real drive give a sense of the pace: about 12,900 slow regions, and probes that take about half a second
+each among 24 slow reads in a 32-slot drive, 8 at a time, would make a pass every 15 minutes or so. That's an estimate, not a
+measurement.</p>
+
+<h3>4.4 R judged on every read</h3>
+<p>R's tuner (steps of 4, a 5% bar, as before) now records every clean read, in every lane, not just the slow lane's own. The slow
+lane's slots come out of the other lanes'. Judged on its own reads, a bigger lane always looked faster, because it took the drive's
+time from the tries; only the drive's total says whether more slow reads pay. W's tuner is unchanged (flying reads that stayed
+fast).</p>
+<p>R's settle is now 2&nbsp;s (v4: 0.5&nbsp;s). A measurement counts only reads begun after a change, and reads already in flight
+at the change finish during the settle. With a full queue of slow reads that takes most of a second, and any of it left in the
+measurement window shorts the candidate. A test showed it: with 0.2&nbsp;s of settle and 0.32&nbsp;s of queue, a change that made
+no difference measured &minus;14%; with 0.5&nbsp;s, +0%.</p>
+
+<h3>4.5 The tuners take turns</h3>
+<p>Since R is judged on every read, flying ones among them, a change of W in the middle of R's test would be credited to R, and the
+other way round. Neither tuner starts a test while the other is testing (<code>Probe.Wait</code>, <code>Tuner.Busy</code>); W
+steps first each tick, so they can't start together. Waiting its turn doesn't count as starved: the display shows the tuner holding,
+not "waiting for work".</p>
+
+<h3>4.6 The display</h3>
+<ul>
+  <li><b>READS</b> counts probes: "24 slow + 8 probing x 64K, 32 stuck".</li>
+  <li><b>SLOW</b>, while slow work fills the queue, says so instead of showing R (which isn't in force then): "filling the queue:
+      everything's been tried and nothing is fresh; probes first on 8 slots".</li>
+  <li><b>PROBES</b>, a new line once the first probe has gone out: "8 out&nbsp;&nbsp; pass 2: 41.0% of 12,900 slow regions&nbsp;&nbsp;
+      17,342 probed, 3 fresh" (the count of fresh ones in green once there are any). The chart keeps its height; the file list gives
+      up the line.</li>
+  <li><b>SOURCE</b>'s disk line gives the size of each op: "read 3.90 MB/s, 61 ops/s of 64K". It should match the chunk. If it's
+      smaller, something below split the reads and IOKit didn't say so.</li>
+  <li><b>The summary</b> at the end adds "(one command each)" after the chunk when it came from the disk, and the probes: "17,342
+      probes of slow regions, 3 came back fresh".</li>
+</ul>
+
+<h3>4.7 The bridged drive (<code>--simulate bridged</code>)</h3>
+<p>v4 &sect;8.3 asked for a simulator with separate resources for slow and fresh data. This one adds the path in front of the drive
+too:</p>
+<ul>
+  <li>Reads are cut into commands of 64&nbsp;KiB (<code>MaxTransfer</code>, also reported as the disk's <code>MaxRead</code>), all
+      issued at once.</li>
+  <li>The drive works on 32 commands at once (<code>Slots</code>); the rest wait in the host's queue, first come, first served.</li>
+  <li>Inside the drive, old and fresh data have bandwidth of their own (<code>Apart</code>): old data about 4&nbsp;MB/s in all and
+      never under 60&nbsp;ms a command, fresh data 400&nbsp;MB/s. A fresh command that reaches the drive isn't held up by old ones;
+      one still in the host's queue is.</li>
+  <li>Which files and regions are old is as in <code>--simulate degraded</code> (a path part starting "old", about 30% of big files'
+      32&nbsp;MiB regions).</li>
+</ul>
+<p>The other profiles are unchanged (one command per read, no slots, one shared bandwidth server), so the demo and the tests that
+use them behave as before.</p>
+
+<h2>5. How the design got here (wrong turns, for whoever builds on this)</h2>
+<ul>
+  <li><b>An empty reserve.</b> The first build kept the 8 slots from slow work outright, even with nothing to probe. The diagnostic
+      showed the cost (section 8), and probes now have first claim instead.</li>
+  <li><b>The block size.</b> The first version of <code>tc_max_read</code> said 128&nbsp;KiB for the internal disk, which takes
+      1&nbsp;MiB. "Preferred Block Size" is on the media, which sits below the driver in the I/O Registry, so a search from the
+      driver upward never found it, and the code fell back to 512 bytes: 256 blocks &times; 512. Counting the disk's own ops for
+      reads of known sizes caught it (section 8). The block size now comes from the whole-disk media passed on the way up.</li>
+  <li><b>R's settle.</b> With R judged on every read, a test drive with a fixed total throughput showed &minus;10% to &minus;14% for
+      a change that couldn't matter: reads begun before a change don't count, and some of them were still finishing in the
+      window. A settle longer than a read's wait made it +0% (section 4.4).</li>
+  <li><b>Regions of one chunk.</b> The first version of the R test cut files into regions of one chunk each, so a region's one try
+      used it up, there was never slow work waiting, and R's tuner held as "starved" for the whole run. Regions of 4 chunks fixed the
+      test, not the code; worth knowing for anyone writing more.</li>
+</ul>
+
+<h2>6. Choices the conversation left open, and how they were settled</h2>
+<ul>
+  <li><b>Where a probe goes.</b> Q said "try 8 files at the halfway mark". The breadth-first tries had already read every region's
+      start, every middle, every quarter: everything had had one read. So probes go to the region whose verdict is oldest, which on
+      the first pass works through the regions in the order they were judged.</li>
+  <li><b>"8 files".</b> One probe per file at a time, at most 8 at once. Any slow region with no read out qualifies, including the
+      regions of files in the slow lane that the lane isn't reading at that moment.</li>
+  <li><b>Probes while exploring.</b> While there's more to explore, the non-slow slots are Q&nbsp;&minus;&nbsp;R, more than 8. Probes
+      still stop at 8 there; the rest of those slots stay open for tries and fresh reads, as in v4.</li>
+  <li><b>A short queue.</b> The reserve is half of a queue of 16 or less, so a short queue keeps a slow lane: Q&nbsp;=&nbsp;8 has
+      R&nbsp;&le;&nbsp;4 and 4 reserved.</li>
+  <li><b>The chunk's bounds.</b> Never more than 256&nbsp;KiB, even when the disk takes more (the internal disk takes 1&nbsp;MiB),
+      so nothing changes for disks that don't split. Never less than 16&nbsp;KiB, the page size on Apple silicon.</li>
+  <li><b>The tuners taking turns</b> and <b>R's 2&nbsp;s settle</b> weren't asked for: both came out of judging R on every read
+      (sections 4.4 and 4.5).</li>
+  <li><b>No new flag</b> for the reserve or the probes: 8 is Q's number.</li>
+</ul>
+
+<h2>7. Where the build departs from the request</h2>
+<ul>
+  <li><b>"Leave 8 slots open, always."</b> Built as: the slow lane never has more than Q&nbsp;&minus;&nbsp;8, and when slow work
+      fills the queue, probes come first on 8 slots. The 8 aren't held empty when there's nothing for them: while exploring they take
+      fresh reads and tries too, and while filling, a slot no probe can use goes to slow work. The first build held them empty during
+      the fill, as approved; on the demo tree that made the hash-order copy 61&nbsp;s instead of v4's 48&nbsp;s (section 8), with
+      half of a 16-slot queue idle late in the run, when every slow region left already had a read out. Nothing was gained by the
+      idle slots: there was nothing for a probe to read.</li>
+  <li><b>"If not, quarantine those."</b> They're already quarantined. A probe that comes back slow renews the region's verdict and
+      sends it to the back of the line; nothing else changes.</li>
+  <li><b>Total throughput.</b> R is judged on all of the source's reads that qclone makes, not on the disk's counters, so other
+      programs reading the same disk don't count.</li>
+</ul>
+
+<h2>8. What was verified, and how</h2>
+<ul>
+  <li><b><code>make test</code>:</b> <code>go vet</code>, then 81 tests with the race detector, all passing (the diagnostic is skipped
+      by design). v4 had 72; the 9 new ones are below.</li>
+  <li><b>Each new behavior has a test that fails on v4's behavior,</b> checked by switching the change off and running it:
+    <table>
+      <tr><th>Test</th><th>v5</th><th>With v4's behavior</th></tr>
+      <tr><td><code>TestBridgedDriveKeepsFreshFresh</code>: 12 old and 16 fresh files on the bridged drive</td>
+          <td>chunk 64K (from the disk); 0 fresh files ever quarantined, 12 of 12 old</td>
+          <td>256K reads: 9 of 16 fresh files quarantined</td></tr>
+      <tr><td><code>TestProbesFindMisjudgedFiles</code>: every read slow for 400&nbsp;ms (a busy drive), then the b- files read in
+          2&nbsp;ms</td>
+          <td>b- files done at 0.53&nbsp;s; 5 probes came back fresh</td>
+          <td>no probes: b- files done at 1.79&nbsp;s, waiting for the slow lane</td></tr>
+      <tr><td><code>TestSlowLaneCantWinByStarvingTries</code>: a drive that serves one read at a time</td>
+          <td>R 4&nbsp;&rarr;&nbsp;8: +0%, not kept</td>
+          <td>judged on the slow lane alone: +53%, kept</td></tr>
+    </table></li>
+  <li><b>The model:</b> <code>TestBridgedFreshWaitsOnlyInTheHostQueue</code> (behind 32 slow reads of 256K, a fresh 64K read takes
+      1.59&nbsp;s; behind 31 slow reads of 64K, 0.37&nbsp;ms) and <code>TestBridgedOldData</code> (4.0&nbsp;MB/s; one old command
+      alone over 50&nbsp;ms).</li>
+  <li><b>The rest:</b> <code>TestChunkIsOneCommand</code> (64K from the bridge, 256K with no limit known or a 1&nbsp;MiB limit, an odd
+      limit rounded down, a tiny one raised to 16K, <code>--chunk</code> kept), <code>TestReserve</code> (the reserve for queues of
+      1 to 256, and R's ceiling for each), <code>TestWaitsItsTurn</code> (no test starts while the other tuner tests; one starts
+      right after), <code>TestFillAndProbesShown</code> (the new lines, at every width from 20 to 119). Updated for the reserve:
+      <code>TestFreshFilesGoByTheSlowLane</code> (one slow file whose only region always has a read out: nothing to probe, so the
+      fill reaches the whole queue of 16, and the test runs in 0.84&nbsp;s rather than 1.46&nbsp;s with the reserve held empty) and
+      <code>TestQuarantineThenFill</code> (probes reach the reserve's 2, slow reads fill around them, never more than 5 reads).</li>
+  <li><b>The internal disk:</b> <code>MaxRead</code> 1&nbsp;MiB, as IOKit publishes it (<code>IOMaximumByteCountRead</code> 1,048,576;
+      256 blocks of 4,096). Uncached reads of a read-only system file at 1&nbsp;MiB-aligned offsets, counted on the disk's own
+      counters: 16K to 192K and 512K were one op each, 4&nbsp;MiB was 5 ops (about 820&nbsp;KiB each). The first version of the code
+      said 128&nbsp;KiB: it took the block size from above the driver, found none, and used 512. This measurement caught it.</li>
+  <li><b><code>make tuner-diag</code></b> on the demo tree (972&nbsp;MB, 362 files):
+    <table>
+      <tr><th>Run</th><th>Time</th><th>Chunk, queue</th><th>On average in flight</th><th>Fresh files quarantined</th><th>Probes</th></tr>
+      <tr><td>degraded, hash order</td><td>48&nbsp;s</td><td>256K (no limit known), 16 measured</td>
+          <td>11.9 slow, 0.1 flying, 0.9 trying, 2.4 probing</td><td>40 of 300</td><td>272; 8 fresh</td></tr>
+      <tr><td>degraded, dfs order</td><td>48&nbsp;s</td><td>256K, 24 measured</td>
+          <td>18.8 slow, 0.1 flying, 1.2 trying, 2.5 probing</td><td>43 of 300</td><td>197; 14 fresh</td></tr>
+      <tr><td>degraded, rclone's way</td><td>258&nbsp;s</td><td>1M set, 4 set</td><td>2.3 flying</td><td>0</td><td>none</td></tr>
+      <tr><td>bridged, 256K reads (v4's)</td><td>91&nbsp;s</td><td>256K set, 24 measured</td>
+          <td>19.6 slow, 1.4 trying, 2.3 probing</td><td><b>214 of 300</b></td><td>179; 3 fresh</td></tr>
+      <tr><td>bridged, one command per read (v5)</td><td>91&nbsp;s</td><td>64K from the disk, 24 measured</td>
+          <td>20.2 slow, 0.1 flying, 0.2 trying, 2.8 probing</td><td><b>0 of 300</b></td><td>665; 0 fresh</td></tr>
+    </table>
+    <p>All five copies byte-identical, no errors. v4's numbers on the degraded drive were 48&nbsp;s in both orders; the first v5
+    build, with the reserve held empty, took 61&nbsp;s in hash order (48&nbsp;s in dfs), which is what led to probes having first claim
+    (section 5). On the degraded drive (one shared server, so fresh reads wait behind slow ones, as v4 &sect;8.3 says), 40 and 43 of
+    the 300 fresh files were quarantined at some point, and probes found 8 and 14 regions fresh again: the case probes are for. On
+    the bridged drive the time is the same either way, since roughly 330&nbsp;MB of old data at about 4&nbsp;MB/s is 80-odd of the 91
+    seconds. The difference is which files were judged slow: 214 of the 300 fresh ones with v4's reads, none with one command per
+    read. Nothing old turns fresh in the simulator, so the bridged run's 665 probes rightly found nothing. Neither tuner moved in any
+    run: the simulated drives leave the flying reads too little fresh work to measure, as in v4.</p></li>
+</ul>
+
+<h2>9. Open issues and next steps</h2>
+
+<h3>9.1 Not run on the real drive yet</h3>
+<p>Everything here was shown on the simulated bridged drive, which is built from what v4 saw on the real one. The first things to
+look at on the next real run:</p>
+<ul>
+  <li><b>The chunk.</b> READS should say "x 64K". If it says "x 256K", the enclosure doesn't publish its limit, the chunk didn't
+      change, and the fix didn't happen; <code>--chunk 64K</code> does by hand what v5 meant to do on its own.</li>
+  <li><b>SOURCE's size per op</b> should match the chunk. Smaller means something below split the reads anyway.</li>
+  <li><b>Fresh data.</b> If the drive serves fresh commands past old ones inside it, as the simulator assumes, tries of fresh data come
+      back in milliseconds and fresh files are never quarantined. v4's run suggests it does: fresh reads ran at 20&ndash;25&nbsp;MB/s
+      beside 4 slow reads (about 32 commands), and fell 58% at about 48 commands.</li>
+  <li><b>The 455 files rsync couldn't copy.</b> Q expects them to be old; probes will say whether any part of them isn't.</li>
+</ul>
+
+<h3>9.2 Smaller things</h3>
+<ul>
+  <li><b>The file system can split too.</b> On the internal disk, a 256&nbsp;KiB read was about 2.4 ops while a 512&nbsp;KiB one
+      was 1. <code>MaxRead</code> is a ceiling on a command's size, not a promise of one command per read.</li>
+  <li><b>R while fresh data flows.</b> R's tuner runs whenever there's slow work and the queue isn't filling, so with fresh data
+      flowing its measurement is mostly fresh reads. Taking turns with W keeps W's changes out of it; noise in fresh throughput can
+      still move it.</li>
+  <li><b>Still open from v4:</b> whether the drive does old reads one at a time (v4 &sect;8.2; R staying at 4 on the real drive would
+      say more slow reads don't pay); the queue measurement's spread; paused files staying open (the 1,024 cap); no reported queue
+      length shown.</li>
+  <li><b>No 0.2.0 release.</b> <code>make release VERSION=0.2.0</code> would publish v4 and v5 together.</li>
+</ul>
+
+<h2>10. Assets</h2>
+<ul>
+  <li><code>docs/built/qclone-v4-built.html</code>: the previous revision's as-built.</li>
+</ul>
+
+</body>
+</html>
