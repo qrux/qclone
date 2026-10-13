@@ -105,6 +105,26 @@ The conversation that followed, in Q's words:</p>
       quarantined files. Then: "if a file hits a fast region after being slow, make it green in the file list. If it drop
       down again, make it gray." A file is green while it has had a slow read and a flying read of it (a fresh region) is
       in flight, and not quarantined; it's gray again once quarantined.</td></tr>
+  <tr><td>Speed chart</td><td><code>internal/ui/history.go</code> (<code>window</code>), <code>render.go</code>
+      (<code>Render</code>, <code>chart</code>, <code>ladder</code>); <code>rate.Meter.Settled</code></td>
+      <td>From Q's screenshot of a real run: most rows were solid fill below 2&nbsp;MB/s, and the left two thirds of the chart
+      were empty. Q: "You're conflating two things: the visual height (display height, in characters), and the scale. The
+      visual height should only ever expand. But, if the scale of the current displayed window changes, the scale on the
+      left should change, and the bars change with it." And: "the LHS of the chart just goes forever unused." Now:
+      <ul>
+        <li>The chart's height (its rows and the readers strip's) only grows during a run; the file list gives up lines
+            instead. Its row count used to change as files came and went, and with the range of its round-number axis.</li>
+        <li>The axis follows the columns on screen, with rows evenly spaced on the log scale from their lowest to highest
+            rate, so every row is in use. Labels are no longer round numbers. A range narrower than 2&times; is widened to
+            2&times;. This replaces v2's scale that only widened.</li>
+        <li>The chart starts at the first second with a rate. Before, it started with the run, so minutes of scanning,
+            skipping unchanged files and measuring the queue were drawn as empty columns.</li>
+        <li>Columns split the copy so far evenly across the width (fractional seconds per column; at most the last 30
+            minutes), instead of steps of 1, 2, 3, 5, 10, 15, 20, 30, 60&nbsp;s that left up to half the width empty after
+            each step.</li>
+        <li>The meter's first readings stay off the chart: until it has more than its 4 minimum completions, its window
+            reaches back to the start of the run and reads low. That was the dip that stretched the axis down to 5k.</li>
+      </ul></td></tr>
   <tr><td>Tests</td><td><code>internal/copier/lanes_test.go</code> (was <code>stuck_test.go</code>)</td>
       <td>Section 5.</td></tr>
   <tr><td>Makefile, README</td><td></td>
@@ -170,7 +190,7 @@ the old one grinds in the slow lane (<code>TestRegionsAreJudgedApart</code>).</p
 
 <h2>5. What was verified, and how</h2>
 <ul>
-  <li><b><code>make test</code></b>: <code>go vet</code>, then 63 tests with the race detector, all passing (the diagnostic is
+  <li><b><code>make test</code></b>: <code>go vet</code>, then 66 tests with the race detector, all passing (the diagnostic is
       skipped by design). New:
     <ul>
       <li><code>TestFreshFilesGoByTheSlowLane</code>: a slow file (200&nbsp;ms reads, served in parallel) and 16 fresh files
@@ -188,6 +208,10 @@ the old one grinds in the slow lane (<code>TestRegionsAreJudgedApart</code>).</p
           <code>TestSnapshotMarksQuarantinedFiles</code>: in a real run the slow file is reported quarantined and the fresh ones
           never are. <code>TestSnapshotMarksRecoveredFiles</code>: a file with an old first region is reported recovered while
           its fresh regions are read.</li>
+      <li><code>TestChartHeightOnlyGrows</code>, <code>TestChartScaleFollowsTheWindow</code> (replacing v2's
+          <code>TestChartScaleOnlyWidens</code>), <code>TestChartFillsItsWidth</code> (10 minutes of scanning, then 5 of
+          copying: every column in use), <code>TestLadder</code> (even log spacing), and <code>TestSettled</code> for the
+          meter.</li>
       <li><code>TestQueueMeasured</code>: a stand-in drive that serves 8 reads at a time measures as 8.
           <code>TestQueueNotMeasuredWithoutFreshData</code>: all-slow data leaves Q at 32.</li>
     </ul></li>

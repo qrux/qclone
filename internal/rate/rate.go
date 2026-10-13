@@ -36,6 +36,7 @@ type Meter struct {
 	head      int
 	floor     event // the newest event pruned from ev; zero-valued before any pruning
 	total     int64
+	count     int // completions recorded
 	minWindow time.Duration
 	minEvents int
 }
@@ -64,8 +65,18 @@ func (m *Meter) Add(n int64, now time.Time) {
 		m.first = now
 	}
 	m.total += n
+	m.count++
 	m.ev = append(m.ev, event{t: now, cum: m.total})
 	m.prune(now)
+}
+
+// Settled reports whether the rate is measured from a completion rather than
+// from the meter's start: before that, it counts all the time since the start
+// (say, a scan with nothing to copy yet) and reads low.
+func (m *Meter) Settled() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.count > m.minEvents
 }
 
 // prune drops events that can no longer be a baseline. The baseline is the

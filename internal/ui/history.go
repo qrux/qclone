@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"sort"
 	"time"
 
@@ -12,16 +13,17 @@ import (
 const sinkAfter = 8
 
 // History keeps one sample per second of the run: the rate shown and the
-// readers in use, for the chart.
+// reads in flight, for the chart. The chart starts at the first second with a
+// rate: time spent before anything was copied (scanning, skipping unchanged
+// files, measuring the queue) isn't drawn.
 type History struct {
 	start   time.Time
 	secs    []sample
 	pending sample
 	n       int
 
-	// The widest the chart's scale has been: it never narrows again.
-	yLo, yHi float64
-	rMax     int
+	chartRoom int // the most rows the chart (and readers strip) has had: it keeps them
+	first     int // the first second with a rate; -1 until there is one
 
 	quarantined map[string]int // frames in a row each file in flight has been quarantined
 }
@@ -64,7 +66,7 @@ type sample struct {
 }
 
 // NewHistory starts the clock.
-func NewHistory(start time.Time) *History { return &History{start: start} }
+func NewHistory(start time.Time) *History { return &History{start: start, first: -1} }
 
 // Record notes what one frame showed.
 func (h *History) Record(now time.Time, rate float64, ok bool, readers int) {
@@ -75,6 +77,9 @@ func (h *History) Record(now time.Time, rate float64, ok bool, readers int) {
 	if ok && rate > 0 {
 		h.pending.rate += rate
 		h.n++
+		if h.first < 0 {
+			h.first = sec
+		}
 	}
 	if readers > h.pending.readers {
 		h.pending.readers = readers
@@ -93,19 +98,23 @@ func (h *History) flush() {
 	h.pending, h.n = sample{}, 0
 }
 
-// Seconds is how many whole seconds are recorded.
-func (h *History) Seconds() int { return len(h.secs) }
+// chartSpan is the most the chart shows: the last 30 minutes.
+const chartSpan = 1800
 
 // column is one chart column's worth of seconds.
 type column struct {
-	rate    float64 // 0 when there was no rate yet
+	rate    float64 // 0 when there was no rate
 	readers int
 }
 
-// columns returns n columns of spc seconds each, newest last, right-aligned;
-// columns before the run started are empty.
-func (h *History) columns(n, spc int) []column {
-	out := make([]column, n)
+// window returns n columns covering the copy so far (from the first second
+// with a rate, at most the last chartSpan seconds), newest last, and the
+// seconds each column covers and in all. Once there are more seconds than
+// columns, every column is used: each covers span/n seconds (a fraction is
+// fine; a second straddling two columns counts in each by its share). Before
+// that, a column is one second, right-aligned.
+func (h *History) window(n int) (cols []column, per float64, span int) {
+	cols = make([]column, n)
 	secs := h.secs
 	if h.n > 0 {
 		// Include the second in progress, so the newest data shows at once.
@@ -113,31 +122,35 @@ func (h *History) columns(n, spc int) []column {
 		cur.rate /= float64(h.n)
 		secs = append(secs[:len(secs):len(secs)], cur)
 	}
-	end := len(secs)
-	for i := n - 1; i >= 0; i-- {
-		hi := end - (n-1-i)*spc
-		lo := hi - spc
-		if hi <= 0 {
-			break
-		}
-		if lo < 0 {
-			lo = 0
-		}
-		var sum float64
-		var k, r int
-		for _, s := range secs[lo:hi] {
-			if s.rate > 0 {
-				sum += s.rate
-				k++
-			}
-			if s.readers > r {
-				r = s.readers
-			}
-		}
-		if k > 0 {
-			out[i].rate = sum / float64(k)
-		}
-		out[i].readers = r
+	if h.first < 0 || n < 1 {
+		return cols, 1, 0
 	}
-	return out
+	end := len(secs)
+	first := max(h.first, end-chartSpan)
+	span = end - first
+	if span <= n {
+		for i := 0; i < span; i++ {
+			s := secs[end-span+i]
+			cols[n-span+i] = column{rate: s.rate, readers: s.readers}
+		}
+		return cols, 1, span
+	}
+	per = float64(span) / float64(n)
+	for i := range cols {
+		lo := float64(first) + float64(i)*per
+		hi := lo + per
+		var sum, w float64
+		for k := int(lo); k < end && float64(k) < hi; k++ {
+			part := math.Min(hi, float64(k+1)) - math.Max(lo, float64(k))
+			if s := secs[k]; s.rate > 0 && part > 0 {
+				sum += s.rate * part
+				w += part
+			}
+			cols[i].readers = max(cols[i].readers, secs[k].readers)
+		}
+		if w > 0 {
+			cols[i].rate = sum / w
+		}
+	}
+	return cols, per, span
 }

@@ -120,13 +120,6 @@ func TestFramesFitEveryTerminal(t *testing.T) {
 	}
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 // Runs a real copy against the simulated degraded drive and checks every
 // frame. With QCLONE_FRAMES=FILE set, also writes the frames there as text.
 func TestFramesDuringSimulatedCopy(t *testing.T) {
@@ -164,7 +157,7 @@ func TestFramesDuringSimulatedCopy(t *testing.T) {
 		case <-tick.C:
 		}
 		s := eng.Snapshot()
-		hist.Record(s.Now, s.Rate, s.RateOK, s.Reading)
+		hist.Record(s.Now, s.Rate, s.RateOK && s.RateSettled, s.Reading)
 		lines := Render(f, s, hist)
 		checkFrame(t, lines, f.W, f.H, fmt.Sprintf("frame %d", frames))
 		if s.BytesDone > 0 && !s.Done {
@@ -189,24 +182,26 @@ func rates(r, w, iops float64, lat time.Duration, q float64) devstat.Rates {
 }
 
 func TestLadder(t *testing.T) {
-	cases := []struct {
+	for _, c := range []struct {
 		lo, hi float64
 		rows   int
-		want   string
-	}{
-		{1.4e6, 525e6, 12, "1M 2M 5M 10M 20M 50M 100M 200M 500M 1G"},
-		{1.4e6, 525e6, 6, "1M 3M 10M 30M 100M 300M 1G"},
-		{1.4e6, 525e6, 4, "100k 1M 10M 100M 1G"},
-		{400e6, 520e6, 12, "150M 200M 300M 500M 700M"},
-		{2e6, 8e6, 12, "2M 3M 5M 7M 10M"},
-	}
-	for _, c := range cases {
-		var got []string
-		for _, v := range ladder(c.lo, c.hi, c.rows) {
-			got = append(got, Short(v))
+	}{{1.4e6, 525e6, 12}, {1.4e6, 525e6, 4}, {2e6, 8e6, 9}, {50e6, 50e6, 12}, {10e3, 32e6, 1}} {
+		b := ladder(c.lo, c.hi, c.rows)
+		if len(b) != c.rows+1 {
+			t.Errorf("ladder(%g, %g, %d): %d boundaries, want %d", c.lo, c.hi, c.rows, len(b), c.rows+1)
+			continue
 		}
-		if g := strings.Join(got, " "); g != c.want {
-			t.Errorf("ladder(%g, %g, %d) = %s, want %s", c.lo, c.hi, c.rows, g, c.want)
+		lo, hi := c.lo, c.hi
+		if hi < 2*lo {
+			lo, hi = math.Sqrt(lo*hi)/math.Sqrt2, math.Sqrt(lo*hi)*math.Sqrt2
+		}
+		if math.Abs(b[0]/lo-1) > 1e-9 || math.Abs(b[c.rows]/hi-1) > 1e-9 {
+			t.Errorf("ladder(%g, %g, %d) spans %g..%g, want %g..%g", c.lo, c.hi, c.rows, b[0], b[c.rows], lo, hi)
+		}
+		for i := 1; i < len(b); i++ {
+			if r := b[i] / b[i-1]; math.Abs(r/(b[1]/b[0])-1) > 1e-9 || r <= 1 {
+				t.Errorf("ladder(%g, %g, %d): uneven or not rising at %d", c.lo, c.hi, c.rows, i)
+			}
 		}
 	}
 }
@@ -239,9 +234,9 @@ func TestRescueCountsShown(t *testing.T) {
 	}
 }
 
-// Once the chart has shown a range, later frames never narrow it, even when
-// the extremes have been averaged into wider columns.
-func TestChartScaleOnlyWidens(t *testing.T) {
+// The chart's scale follows the columns on screen: once a wild stretch has
+// scrolled out, the axis narrows to what's left.
+func TestChartScaleFollowsTheWindow(t *testing.T) {
 	now := time.Now()
 	s := fakeSnapshot(now)
 	start := now.Add(-3000 * time.Second)
@@ -265,21 +260,48 @@ func TestChartScaleOnlyWidens(t *testing.T) {
 		h.Record(start.Add(time.Duration(i)*time.Second), r, true, 4)
 	}
 	s.Now = start.Add(100 * time.Second)
-	first := axis()
-	for i := 100; i < 3000; i++ { // then a long, steady 50 MB/s
+	wild := axis()
+	for i := 100; i < 3000; i++ { // then a long, steady 50 MB/s; the chart shows the last 30 minutes
 		h.Record(start.Add(time.Duration(i)*time.Second), 50e6, true, 4)
 	}
 	s.Now = start.Add(3000 * time.Second)
-	if later := axis(); later != first {
-		t.Fatalf("scale changed:\n first %s\n later %s", first, later)
+	if steady := axis(); steady == wild || strings.Contains(" "+steady+" ", " 1.7M ") {
+		t.Fatalf("the axis didn't follow the window:\n wild   %s\n steady %s", wild, steady)
 	}
-	fresh := NewHistory(start)
-	for i := 100; i < 3000; i++ {
-		fresh.Record(start.Add(time.Duration(i)*time.Second), 50e6, true, 4)
+}
+
+// The chart's height only grows: with fewer files in flight it takes the
+// room, and keeps it when files come back (the file list gives up lines).
+func TestChartHeightOnlyGrows(t *testing.T) {
+	s := fakeSnapshot(time.Now())
+	h := NewHistory(s.Start)
+	for i := 0; i <= 95; i++ {
+		h.Record(s.Start.Add(time.Duration(i)*time.Second), 2e6+float64(i)*1e5, true, 8)
 	}
-	h = fresh
-	if narrow := axis(); narrow == first {
-		t.Fatal("test is not testing anything: a steady run alone shows the same scale")
+	f := Frame{W: 110, H: 40}
+	rows := func() int {
+		lines := Render(f, s, h)
+		checkFrame(t, lines, f.W, f.H, "frame")
+		n := 0
+		for _, l := range lines {
+			if v := stripANSI(l); len(v) > 8 && v[7] == '|' {
+				n++
+			}
+		}
+		return n
+	}
+	files := s.Active
+	busy := rows()
+	s.Active = nil
+	idle := rows()
+	s.Active = files
+	again := rows()
+	t.Logf("chart rows: %d with %d files, %d with none, %d with them back", busy, len(files), idle, again)
+	if idle <= busy {
+		t.Errorf("with no files the chart had %d rows, no more than the %d it had with files", idle, busy)
+	}
+	if again != idle {
+		t.Errorf("the chart went from %d rows to %d when the files came back; it should keep its height", idle, again)
 	}
 }
 
@@ -340,5 +362,31 @@ func TestFileListOrder(t *testing.T) {
 	s.Active[5].Recovered, s.Active[5].Quarantined = false, true // f drops back into old data
 	if _, color := order(); color["f"] != "gray" {
 		t.Errorf("f back in quarantine is %s, want gray", color["f"])
+	}
+}
+
+// The chart starts at the first second with a rate, and once there are more
+// seconds than columns, every column is used.
+func TestChartFillsItsWidth(t *testing.T) {
+	start := time.Now().Add(-time.Hour)
+	h := NewHistory(start)
+	for i := 0; i < 600; i++ { // ten minutes of scanning: nothing copied
+		h.Record(start.Add(time.Duration(i)*time.Second), 0, false, 0)
+	}
+	for i := 600; i < 900; i++ {
+		h.Record(start.Add(time.Duration(i)*time.Second), 3e6, true, 32)
+	}
+	cols, per, span := h.window(100)
+	if span != 300 || math.Abs(per-3) > 1e-9 {
+		t.Errorf("span %d s at %.2f s per column, want the 300 s since the first byte at 3", span, per)
+	}
+	for i, c := range cols {
+		if c.rate <= 0 || c.readers != 32 {
+			t.Fatalf("column %d empty (rate %g, readers %d); every column should be in use", i, c.rate, c.readers)
+		}
+	}
+	cols, per, span = h.window(1000) // more columns than seconds: one second each, right-aligned
+	if span != 300 || per != 1 || cols[699].rate != 0 || cols[700].rate <= 0 {
+		t.Errorf("with 1000 columns: span %d, per %g, columns 699/700 %g/%g", span, per, cols[699].rate, cols[700].rate)
 	}
 }

@@ -121,6 +121,7 @@ type Snapshot struct {
 	BytesTotal, BytesDone, BytesSkipped, BytesFailed int64
 	Rate                                             float64
 	RateOK                                           bool
+	RateSettled                                      bool // the rate is measured between completions, not from the start (rate.Meter.Settled)
 	Avg                                              float64
 	Peak                                             float64
 	Idle                                             time.Duration
@@ -1689,6 +1690,7 @@ func (e *Engine) Snapshot() Snapshot {
 		s.SlowTuner = tuner.Status{Mode: "off"}
 	}
 	s.Rate, s.RateOK = e.global.Rate(now)
+	s.RateSettled = e.global.Settled()
 	s.Avg, _ = e.global.Average(now)
 	// The peak is sampled ten times a second; a run shorter than that, or the
 	// moment now, may be higher.

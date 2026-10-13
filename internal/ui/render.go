@@ -50,17 +50,26 @@ func Render(f Frame, s copier.Snapshot, h *History) []string {
 		nActive = 4
 	}
 
-	// Height: give the chart what's left after everything else and a few file lines.
+	// Height: the chart gets what's left after everything else and a few file
+	// lines, and keeps it: its height only grows during a run, so it doesn't
+	// jump as files come and go. The file list gives up lines instead, down to
+	// one; only a terminal too small for that shrinks the chart.
 	H := f.H
 	fixed := len(top) + 1 + 1 + 1 + len(tun) + 1 + len(disks) + 1 + 1 + nActive + 1 + len(errs) + 1
+	tall := H - fixed - 1 // the chart's rows and the readers strip's
+	most := tall + max(nActive-1, 0)
+	if h != nil {
+		tall = max(tall, h.chartRoom)
+	}
+	tall = min(tall, most, 12+3)
+	if h != nil {
+		h.chartRoom = tall
+	}
 	readerRows := 3
-	chartRows := H - fixed - readerRows - 1
+	chartRows := tall - readerRows
 	if chartRows < 4 {
 		readerRows = 0
-		chartRows = H - fixed - 1
-	}
-	if chartRows > 12 {
-		chartRows = 12
+		chartRows = tall
 	}
 	var out []*line
 	add := func(ls ...*line) { out = append(out, ls...) }
@@ -245,21 +254,6 @@ func (r *renderer) total() []*line {
 	return out
 }
 
-// spc picks seconds per chart column so the chart covers the whole run, up to
-// its last 30 minutes.
-func spc(cols, secs int) int {
-	want := secs
-	if want > 1800 {
-		want = 1800
-	}
-	for _, c := range []int{1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600} {
-		if cols*c >= want {
-			return c
-		}
-	}
-	return 3600
-}
-
 func (r *renderer) chartCols() int { return r.W - labelW - 1 }
 
 func (r *renderer) speedHeader() *line {
@@ -288,18 +282,17 @@ func (r *renderer) speedHeader() *line {
 			l.add(gray, "   ").add(plain, Rate(s.Peak)+" peak")
 		}
 	}
-	cols := r.chartCols()
-	secs := r.h.Seconds()
-	c := spc(cols, secs)
-	span := secs
-	if span > cols*c {
-		span = cols * c
+	_, per, span := r.h.window(r.chartCols())
+	if span > 0 {
+		each := fmt.Sprintf("%.0fs", per)
+		switch {
+		case per >= 90:
+			each = fmt.Sprintf("%.1fm", per/60)
+		case per < 9.95 && per != math.Trunc(per):
+			each = fmt.Sprintf("%.1fs", per)
+		}
+		l.right(gray, fmt.Sprintf("log scale, last %s, %s per column", Span(time.Duration(span)*time.Second), each), r.W)
 	}
-	per := fmt.Sprintf("%ds", c)
-	if c >= 60 {
-		per = fmt.Sprintf("%dm", c/60)
-	}
-	l.right(gray, fmt.Sprintf("log scale, last %s, %s per column", Span(time.Duration(span)*time.Second), per), r.W)
 	return l
 }
 
@@ -336,17 +329,12 @@ func emit(l *line, cells []cell) {
 
 func (r *renderer) chart(rows, readerRows int) []*line {
 	cols := r.chartCols()
-	cs := r.h.columns(cols, spc(cols, r.h.Seconds()))
+	cs, _, _ := r.h.window(cols)
+	// The scale follows the columns on screen: as fast and slow stretches
+	// scroll in and out (or are averaged into wider columns), the axis and the
+	// bars change with them. Only the chart's height is kept (Render).
 	lo, hi := math.Inf(1), 0.0
-	maxR := r.s.Reading
-	// The scale only ever widens: a range once shown stays, so the chart
-	// doesn't jump about as fast and slow stretches scroll in and out.
-	if r.h.yHi > 0 {
-		lo, hi = r.h.yLo, r.h.yHi
-	}
-	if r.h.rMax > maxR {
-		maxR = r.h.rMax
-	}
+	maxR := 1
 	for _, c := range cs {
 		if c.rate > 0 {
 			lo = math.Min(lo, c.rate)
@@ -356,10 +344,6 @@ func (r *renderer) chart(rows, readerRows int) []*line {
 			maxR = c.readers
 		}
 	}
-	if hi > 0 {
-		r.h.yLo, r.h.yHi = lo, hi
-	}
-	r.h.rMax = maxR
 	var out []*line
 	bottom := ""
 	if hi == 0 {
@@ -431,42 +415,25 @@ func (r *renderer) chart(rows, readerRows int) []*line {
 	return out
 }
 
-// ladder returns round-numbered row boundaries for a log-scale axis from lo to
-// hi in at most rows rows (and at least 4, extending downward): the finest of
-// 1-1.5-2-3-5-7, 1-2-5, 1-3 and 1 per decade that fits.
+// ladder returns rows+1 row boundaries for a log-scale axis from lo to hi,
+// evenly spaced, so every row of the chart's fixed height shows part of the
+// range on screen (the labels aren't round numbers). A range narrower than 2x
+// is widened to 2x around its middle, so a steady rate still has rows.
 func ladder(lo, hi float64, rows int) []float64 {
-	minRows := 4
-	if rows < minRows {
-		minRows = rows
+	if rows < 1 {
+		rows = 1
 	}
-	var b []float64
-	for _, seq := range [][]float64{{1, 1.5, 2, 3, 5, 7}, {1, 2, 5}, {1, 3}, {1}} {
-		var all []float64
-		for e := math.Floor(math.Log10(lo)) - 3; e <= math.Ceil(math.Log10(hi))+1; e++ {
-			for _, m := range seq {
-				all = append(all, m*math.Pow(10, e))
-			}
-		}
-		start, end := 0, len(all)-1
-		for i, v := range all {
-			if v <= lo*(1+1e-9) {
-				start = i
-			}
-		}
-		for i := len(all) - 1; i >= 0; i-- {
-			if all[i] >= hi*(1-1e-9) {
-				end = i
-			}
-		}
-		for end-start < minRows && start > 0 {
-			start--
-		}
-		b = all[start : end+1]
-		if len(b)-1 <= rows {
-			return b
-		}
+	if hi < lo*2 {
+		mid := math.Sqrt(lo * hi)
+		lo, hi = mid/math.Sqrt2, mid*math.Sqrt2
 	}
-	return b[len(b)-1-rows:] // even decades don't fit: keep the top
+	b := make([]float64, rows+1)
+	step := math.Log(hi/lo) / float64(rows)
+	for i := range b {
+		b[i] = lo * math.Exp(step*float64(i))
+	}
+	b[rows] = hi
+	return b
 }
 
 // readersText is what's in flight right now, by lane, as in

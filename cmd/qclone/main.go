@@ -330,7 +330,7 @@ loop:
 			break loop
 		case <-tick.C:
 			s := eng.Snapshot()
-			hist.Record(s.Now, s.Rate, s.RateOK, s.Reading)
+			hist.Record(s.Now, s.Rate, s.RateOK && s.RateSettled, s.Reading)
 			if tui != nil {
 				tui.Draw(s)
 			}
@@ -340,7 +340,7 @@ loop:
 		}
 	}
 	final := eng.Snapshot()
-	hist.Record(final.Now, final.Rate, final.RateOK, final.Reading)
+	hist.Record(final.Now, final.Rate, final.RateOK && final.RateSettled, final.Reading)
 	if runErr != nil {
 		errLog.Log("start", p.Dst, runErr)
 		final = eng.Snapshot()

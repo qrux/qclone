@@ -102,3 +102,18 @@ func TestAverageAndIdle(t *testing.T) {
 		t.Fatalf("idle = %v", d)
 	}
 }
+
+func TestSettled(t *testing.T) {
+	start := time.Now()
+	m := New(start)
+	for i := 1; i <= DefaultMinEvents; i++ {
+		m.Add(100, start.Add(time.Duration(i)*time.Second))
+		if m.Settled() {
+			t.Fatalf("settled after %d completions; the window still reaches back to the start", i)
+		}
+	}
+	m.Add(100, start.Add(10*time.Second))
+	if !m.Settled() {
+		t.Fatal("not settled after more completions than the window needs")
+	}
+}
