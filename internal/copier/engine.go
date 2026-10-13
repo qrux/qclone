@@ -89,12 +89,14 @@ const (
 
 // Active is one file in flight.
 type Active struct {
-	Show   string
-	Size   int64
-	Done   int64
-	Rate   float64
-	RateOK bool
-	Age    time.Duration
+	Show        string
+	Size        int64
+	Done        int64
+	Rate        float64
+	RateOK      bool
+	Age         time.Duration
+	Reading     bool // a read of it is in flight now
+	Quarantined bool // nothing fresh left in it, and some of it is slow: it moves only in the slow lane
 }
 
 // DeviceView is one disk as the display shows it.
@@ -153,8 +155,10 @@ type file struct {
 	meter               *rate.Meter
 	done                atomic.Int64
 	refs                atomic.Int64
-	regionsLeft         int    // regions still with chunks to hand out (the dispatcher's own count)
-	key, seq            uint64 // the queue's order: path hash (or seq), then the order found
+	reads               atomic.Int64 // reads of it in flight now
+	regions             []*region    // set before the file is listed as active, then never changed
+	regionsLeft         int          // regions still with chunks to hand out (the dispatcher's own count)
+	key, seq            uint64       // the queue's order: path hash (or seq), then the order found
 
 	once    sync.Once
 	sf, df  *os.File
@@ -680,9 +684,10 @@ func (e *Engine) copyLink(en plan.Entry) {
 // file can hold old and fresh stretches side by side.
 type region struct {
 	f        *file
-	todo     ranges // what's left to hand out
-	zero     bool   // nothing to read, but one empty job must still go, so the file is opened and finished
-	rank     int    // its place in the file's breadth-first descent: 0 is its start, then its middle, its quarters, ...
+	todo     ranges       // what's left to hand out
+	zero     bool         // nothing to read, but one empty job must still go, so the file is opened and finished
+	rank     int          // its place in the file's breadth-first descent: 0 is its start, then its middle, its quarters, ...
+	left     atomic.Int64 // bytes not yet handed out (todo's total, for readers other than the dispatcher)
 	inflight atomic.Int64
 	stuck    atomic.Int64 // reads of it in flight now that count as stuck
 	lastSlow atomic.Bool  // its last finished read took longer than StuckAfter
@@ -726,9 +731,6 @@ func (e *Engine) startFile(f *file) []*region {
 	f.started = time.Now()
 	f.meter = rate.New(f.started)
 	f.refs.Store(1) // the dispatcher's own reference, until its last region is handed out
-	e.mu.Lock()
-	e.active[f] = struct{}{}
-	e.mu.Unlock()
 	e.prepare(f)
 	todo := ranges{{0, f.size}}
 	if f.resuming {
@@ -759,10 +761,33 @@ func (e *Engine) startFile(f *file) []*region {
 		for k, pos := range breadthFirst(len(rs)) {
 			rs[pos].rank = k
 		}
+		for _, r := range rs {
+			r.left.Store(r.todo.total())
+		}
 	}
 	f.regionsLeft = len(rs)
 	e.filesOpen++
+	e.mu.Lock()
+	f.regions = rs
+	e.active[f] = struct{}{}
+	e.mu.Unlock()
 	return rs
+}
+
+// quarantined: nothing fresh left in f, and some of it is slow (stuck reads
+// out, or slow regions waiting), so it moves only in the slow lane.
+func quarantined(f *file) bool {
+	slow := false
+	for _, r := range f.regions {
+		left := r.left.Load() > 0
+		switch {
+		case r.slow() && (left || r.stuck.Load() > 0):
+			slow = true
+		case left:
+			return false // fresh or untried work left
+		}
+	}
+	return slow
 }
 
 // breadthFirst lists 0..n-1 in a breadth-first descent: the start, then the
@@ -987,7 +1012,9 @@ func (e *Engine) choose(open []*region, ok func(*region) bool) *region {
 func (e *Engine) take(open *[]*region, r *region, lane int) job {
 	j := r.next(int64(e.opt.Chunk))
 	j.lane = lane
+	r.left.Store(r.todo.total())
 	r.f.refs.Add(1)
+	r.f.reads.Add(1)
 	r.inflight.Add(1)
 	e.inLane[lane].Add(1)
 	switch lane {
@@ -1130,6 +1157,7 @@ func (e *Engine) markStuck(now time.Duration) {
 
 // finished tells the dispatcher a chunk is done.
 func (e *Engine) finished(j job) {
+	j.f.reads.Add(-1)
 	j.r.inflight.Add(-1)
 	e.inLane[j.lane].Add(-1)
 	e.poke()
@@ -1659,7 +1687,8 @@ func (e *Engine) Snapshot() Snapshot {
 	}
 	e.mu.Lock()
 	for f := range e.active {
-		a := Active{Show: f.show, Size: f.size, Done: f.done.Load(), Age: now.Sub(f.started)}
+		a := Active{Show: f.show, Size: f.size, Done: f.done.Load(), Age: now.Sub(f.started),
+			Reading: f.reads.Load() > 0, Quarantined: quarantined(f)}
 		if f.meter != nil {
 			a.Rate, a.RateOK = f.meter.Rate(now)
 		}

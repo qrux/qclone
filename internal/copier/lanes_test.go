@@ -85,7 +85,7 @@ func runPolled(t *testing.T, args []string, o Options, fault func(string, int64,
 	}
 	e := New(p, o)
 	e.readFault = fault
-	done := make(chan struct{})
+	ran, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
 		tick := time.NewTicker(5 * time.Millisecond)
@@ -94,15 +94,17 @@ func runPolled(t *testing.T, args []string, o Options, fault func(string, int64,
 			select {
 			case <-tick.C:
 				poll(time.Now(), e.Snapshot())
-			case <-e.quit:
+			case <-ran:
 				return
 			}
 		}
 	}()
-	if err := e.Run(context.Background()); err != nil {
+	err = e.Run(context.Background())
+	close(ran)
+	<-done
+	if err != nil {
 		t.Fatal(err)
 	}
-	<-done
 	o.Errors.Close()
 	return e
 }
@@ -294,5 +296,39 @@ func TestQueueNotMeasuredWithoutFreshData(t *testing.T) {
 	checkRun(t, e, 4, src, dst)
 	if s := e.Snapshot(); s.Queue != 32 || s.QueueHow != "default" {
 		t.Errorf("queue %d (%s); want 32, not measured", s.Queue, s.QueueHow)
+	}
+}
+
+// The display's file list learns from the snapshot which files are
+// quarantined: the slow file, once found slow; never the fresh ones.
+func TestSnapshotMarksQuarantinedFiles(t *testing.T) {
+	base := t.TempDir()
+	src := filepath.Join(base, "s")
+	specs := []spec{{"a-slow.bin", 8 << 16, 0}}
+	for i := 0; i < 4; i++ {
+		specs = append(specs, spec{fmt.Sprintf("b-%d.bin", i), 4 << 16, 0})
+	}
+	makeTree(t, src, specs)
+	d := newDrive(func(s string, _ int64) bool { return strings.HasPrefix(s, "a-") }, 200*time.Millisecond, 10*time.Millisecond, 16)
+	var mu sync.Mutex
+	marked := map[string]bool{}
+	dst := filepath.Join(base, "d")
+	e := runPolled(t, []string{src + "/", dst}, lanes(filepath.Join(base, "e.txt"), 4, 4, 16, plan.OrderDFS), d.read, func(_ time.Time, s Snapshot) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, a := range s.Active {
+			if a.Quarantined {
+				marked[a.Show] = true
+			}
+		}
+	})
+	checkRun(t, e, 5, src, dst)
+	if !marked["a-slow.bin"] {
+		t.Error("the slow file was never shown as quarantined")
+	}
+	for name := range marked {
+		if strings.HasPrefix(name, "b-") {
+			t.Errorf("fresh file %s was shown as quarantined", name)
+		}
 	}
 }

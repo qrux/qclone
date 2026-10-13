@@ -282,3 +282,50 @@ func TestChartScaleOnlyWidens(t *testing.T) {
 		t.Fatal("test is not testing anything: a steady run alone shows the same scale")
 	}
 }
+
+// The file list runs furthest along first. Quarantined and parked files are
+// grayed out, and a file quarantined for sinkAfter frames in a row goes to the
+// bottom.
+func TestFileListOrder(t *testing.T) {
+	s := fakeSnapshot(time.Now())
+	s.Active = []copier.Active{
+		{Show: "b-reading-20.bin", Size: 100, Done: 20, Reading: true, Age: time.Minute},
+		{Show: "c-quarantined-50.bin", Size: 100, Done: 50, Quarantined: true, Reading: true, Age: time.Minute},
+		{Show: "a-reading-80.bin", Size: 100, Done: 80, Reading: true, Age: time.Minute},
+		{Show: "e-quarantined-10.bin", Size: 100, Done: 10, Quarantined: true, Age: time.Minute},
+		{Show: "d-parked-90.bin", Size: 100, Done: 90, Age: time.Minute},
+	}
+	h := NewHistory(s.Start)
+	f := Frame{W: 120, H: 60, Color: true}
+	order := func() (names []string, grayed map[string]bool) {
+		grayed = map[string]bool{}
+		for _, l := range Render(f, s, h) {
+			for _, a := range s.Active {
+				if strings.Contains(l, a.Show) {
+					names = append(names, a.Show[:1])
+					grayed[a.Show[:1]] = strings.Contains(l, "\x1b[90m"+a.Show)
+				}
+			}
+		}
+		return names, grayed
+	}
+	names, grayed := order()
+	if got := strings.Join(names, ""); got != "dacbe" {
+		t.Errorf("first frame: order %s, want by progress: dacbe", got)
+	}
+	for k, want := range map[string]bool{"a": false, "b": false, "c": true, "d": true, "e": true} {
+		if grayed[k] != want {
+			t.Errorf("file %s grayed %v, want %v", k, grayed[k], want)
+		}
+	}
+	for i := 2; i < sinkAfter; i++ {
+		order()
+	}
+	if names, _ := order(); strings.Join(names, "") != "dabce" {
+		t.Errorf("after %d frames quarantined: order %s, want the quarantined ones last: dabce", sinkAfter, strings.Join(names, ""))
+	}
+	s.Active[1].Quarantined = false // c is back in fresh data
+	if names, _ := order(); strings.Join(names, "") != "dacbe" {
+		t.Errorf("once c is out of quarantine: order %s, want dacbe", strings.Join(names, ""))
+	}
+}

@@ -1,6 +1,15 @@
 package ui
 
-import "time"
+import (
+	"sort"
+	"time"
+
+	"qclone/internal/copier"
+)
+
+// sinkAfter is how many frames in a row a file must be quarantined before the
+// file list moves it to the bottom (two seconds at four frames a second).
+const sinkAfter = 8
 
 // History keeps one sample per second of the run: the rate shown and the
 // readers in use, for the chart.
@@ -13,6 +22,40 @@ type History struct {
 	// The widest the chart's scale has been: it never narrows again.
 	yLo, yHi float64
 	rMax     int
+
+	quarantined map[string]int // frames in a row each file in flight has been quarantined
+}
+
+// sortFiles orders the files in flight for the list and counts each one's
+// frames in quarantine: furthest along first, so the progress bars step down,
+// except that a file quarantined for sinkAfter frames in a row goes below all
+// the others (in the same order among themselves). Ties go to the older file.
+func (h *History) sortFiles(active []copier.Active) []copier.Active {
+	streak := map[string]int{}
+	for _, a := range active {
+		if a.Quarantined {
+			streak[a.Show] = h.quarantined[a.Show] + 1
+		}
+	}
+	h.quarantined = streak
+	out := append([]copier.Active(nil), active...)
+	frac := func(a copier.Active) float64 {
+		if a.Size <= 0 {
+			return 0
+		}
+		return float64(a.Done) / float64(a.Size)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		si, sj := streak[out[i].Show] >= sinkAfter, streak[out[j].Show] >= sinkAfter
+		if si != sj {
+			return sj
+		}
+		if fi, fj := frac(out[i]), frac(out[j]); fi != fj {
+			return fi > fj
+		}
+		return out[i].Age > out[j].Age
+	})
+	return out
 }
 
 type sample struct {

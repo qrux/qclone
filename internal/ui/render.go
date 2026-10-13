@@ -704,6 +704,15 @@ func (r *renderer) files(room int) []*line {
 	switch {
 	case len(s.Active) > 0:
 		head.add(plain, fmt.Sprintf("%s on %s", plural(s.Reading, "read"), plural(len(s.Active), "file")))
+		q := 0
+		for _, a := range s.Active {
+			if a.Quarantined {
+				q++
+			}
+		}
+		if q > 0 {
+			head.add(gray, fmt.Sprintf(", %d quarantined", q))
+		}
 	case s.Done:
 		head.add(plain, "finished")
 	case s.Scanning:
@@ -727,25 +736,35 @@ func (r *renderer) files(room int) []*line {
 	if r.W < 90 {
 		barW = 12
 	}
-	for _, a := range s.Active[:show] {
+	// Furthest along first; quarantined files sink after a while. A file
+	// that's quarantined, or has no read in flight (parked behind others),
+	// is grayed out.
+	for _, a := range r.h.sortFiles(s.Active)[:show] {
 		l := r.nl().add(plain, "  ")
 		frac := 0.0
 		if a.Size > 0 {
 			frac = float64(a.Done) / float64(a.Size)
 		}
-		bar(l, barW, frac, green)
-		l.add(plain, fmt.Sprintf(" %6s  ", Percent(frac)))
+		idle := a.Quarantined || !a.Reading
+		fill, num, name := green, bold, plain
+		if idle {
+			fill, num, name = gray, gray, gray
+		}
+		bar(l, barW, frac, fill)
+		l.add(name, fmt.Sprintf(" %6s  ", Percent(frac)))
 		switch {
 		case a.RateOK:
-			l.add(bold, fmt.Sprintf("%11s", Rate(a.Rate)))
+			l.add(num, fmt.Sprintf("%11s", Rate(a.Rate)))
 		case a.Age < 1500*time.Millisecond:
 			l.add(gray, fmt.Sprintf("%11s", "starting"))
+		case idle:
+			l.add(gray, fmt.Sprintf("%11s", "wait "+Ago(a.Age)))
 		default:
 			l.add(yellow, fmt.Sprintf("%11s", "wait "+Ago(a.Age)))
 		}
 		sizes := fmt.Sprintf("  %9s of %-9s  ", Bytes(a.Done), Bytes(a.Size))
 		l.add(gray, sizes)
-		l.add(plain, TruncLeft(Clean(a.Show), r.W-l.w))
+		l.add(name, TruncLeft(Clean(a.Show), r.W-l.w))
 		out = append(out, l)
 	}
 	if show < n {
