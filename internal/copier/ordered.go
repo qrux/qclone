@@ -30,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"qclone/internal/extent"
 	"qclone/internal/revfs"
 	"qclone/internal/tag"
 )
@@ -81,10 +82,14 @@ type orderedWriter struct {
 	unitTag string
 
 	batches, flushTime atomic.Int64
-	waiting            atomic.Bool // waiting for the readers
-	heldNow, heldPeak  atomic.Int64
-	scratchNow         atomic.Int64
-	scratchTotal       atomic.Int64 // bytes that went through scratch
+	// Where files landed (5.8.2, 5.9.8): right after the file before, or
+	// not; and in more than one piece. lastEnd is the writer's own.
+	adjacent, apart, split atomic.Int64
+	lastEnd                int64
+	waiting                atomic.Bool // waiting for the readers
+	heldNow, heldPeak      atomic.Int64
+	scratchNow             atomic.Int64
+	scratchTotal           atomic.Int64 // bytes that went through scratch
 
 	onWrite func(show string, off int64, n int, walking bool) // tests only
 }
@@ -572,6 +577,7 @@ func (w *orderedWriter) endBatch() {
 			e.dstTrouble(fmt.Sprintf("a flush failed: %v", err))
 		}
 	}
+	w.landed(w.batch)
 	// Files still being written: their maps, now that the disk has what
 	// they claim. A part that will outlive the batch wears the yellow tag.
 	for _, f := range w.open {
@@ -612,6 +618,29 @@ func (w *orderedWriter) endBatch() {
 	if len(install) > 0 || any != nil {
 		w.batches.Add(1)
 		w.flushTime.Add(int64(time.Since(t0)))
+	}
+}
+
+// landed checks where a flushed batch's files sit on the destination: each
+// in one piece, right after the one before (the layout depends on the file
+// system placing new files that way; HFS+ mostly does, but doesn't promise).
+func (w *orderedWriter) landed(fs []*file) {
+	for _, f := range fs {
+		es, err := extent.Of(f.df, f.size)
+		if err != nil || len(es) == 0 {
+			continue
+		}
+		if len(es) > 1 {
+			w.split.Add(1)
+		}
+		if w.lastEnd > 0 {
+			if es[0].Physical == w.lastEnd {
+				w.adjacent.Add(1)
+			} else {
+				w.apart.Add(1)
+			}
+		}
+		w.lastEnd = es[len(es)-1].End()
 	}
 }
 

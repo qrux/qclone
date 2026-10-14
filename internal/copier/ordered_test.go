@@ -118,6 +118,12 @@ func TestOrderedWriterKeepsLayoutOrder(t *testing.T) {
 		if s.Batches < 1 {
 			t.Errorf("%v: %d batches", layout, s.Batches)
 		}
+		// Where they landed is the file system's doing (APFS here); the check
+		// must at least have run on every file after the first with bytes.
+		t.Logf("%v: %d landed right after the one before, %d apart, %d split", layout, s.LandedAdjacent, s.LandedApart, s.LandedSplit)
+		if s.LandedAdjacent+s.LandedApart != 5 {
+			t.Errorf("%v: landing checked on %d files, want 5", layout, s.LandedAdjacent+s.LandedApart)
+		}
 	}
 }
 

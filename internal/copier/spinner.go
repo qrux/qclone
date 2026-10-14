@@ -41,8 +41,12 @@ var errNoSmartctl = fmt.Errorf("smartctl isn't installed")
 // prepareSpinner checks the source's SMART and caps its error recovery.
 func (e *Engine) prepareSpinner() {
 	sw := e.sw
-	if e.opt.Sim != nil || e.srcDev == nil {
-		sw.erc = "not tried (no single physical source disk)"
+	switch {
+	case e.opt.Sim != nil:
+		sw.erc = "not tried (a simulated disk)"
+		return
+	case e.srcDev == nil:
+		sw.erc = "not tried (the source is on more than one disk)"
 		return
 	}
 	dev := "/dev/" + e.srcDev.view.Info.Name

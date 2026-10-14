@@ -1,8 +1,10 @@
 # qclone
 
-A local copy tool in the spirit of `rclone copy`, built for a failing SSD: a
-drive whose old, never-rewritten data needs so much error correction that some
-regions read at 2 MB/s while freshly written ones still read at 500 MB/s.
+A local copy tool in the spirit of `rclone copy`, built first for a failing
+SSD (a drive whose old, never-rewritten data needs so much error correction
+that some regions read at 2 MB/s while freshly written ones still read at
+500 MB/s), and since v6 for spinning disks on either side, with signed hashes
+on every file it copies.
 
 ```
 qclone [flags] SRC [SRC...] DST
@@ -186,6 +188,59 @@ its controller. If error correction runs on each flash die separately, more
 reads overlap it, and R climbs. If the controller recovers one read at a time,
 R stays low, and fresh reads keep most of the queue.
 
+## Spinning disks, layout, and hashes (v6)
+
+Each side is treated by what its disk says it is (IOKit's medium on macOS, the
+rotational bit on Linux; `--medium-src` and `--medium-dst` override it):
+
+| | to an SSD | to a spinning disk |
+|---|---|---|
+| **from an SSD** | everything above: lanes, tries, probes | one writer, through the files in layout order; the reads run ahead into a buffer |
+| **from a spinning disk** | read in disk order, flat out; written wherever | disk order into the buffer a subtree at a time; written in layout order |
+
+- **A spinning destination** is written by one writer, in the layout's order,
+  each file in one run into space reserved for all of it, so the head only
+  moves forward. Every folder is made first. Flushes come in batches (256
+  MiB, 1,000 files or 2 seconds): one real flush, then the renames, then the
+  attributes. A crash loses at most the last batch, and nothing looks
+  complete that isn't.
+- **Layout.** `finder` (the default on APFS and HFS+) puts each folder's files
+  first, in Finder's own name order (`IMG_2` before `IMG_10`), as one run,
+  then its folders: arrowing through a folder of 10,000 frames in Finder and
+  QuickLook reads one stretch of the disk. `unix` (the default elsewhere)
+  sorts names byte by byte, files and folders together, as `find` and `tar` do.
+- **The buffer** sits between the readers and the writer: `--buffer` of RAM
+  (default: the smaller of free and half of available memory), then
+  `--scratch FOLDER` on a spare SSD.
+- **A spinning source** is walked first (extents and all), then read in disk
+  order by a one-way elevator, 1 MiB at a time, three reads in flight. A read
+  slower than 0.5 s means a weak spot: the next stretch is skipped instead of
+  waited on (the skip doubles each stall in a row, as ddrescue's does). Then a
+  gentle return to what was skipped, once, in disk order; then the grind,
+  v5's retries and bisection, for what still fails. Before reading, qclone
+  caps the drive's own error recovery at 7 seconds when smartctl can reach it
+  (`--no-erc` not to).
+- **The problem state.** A disk that shows a problem (a read error, its own
+  error or retry counters moving, a stall, SMART pending sectors, `--rescue`)
+  gets nothing more written to it for the rest of the run. A destination with
+  a problem stops the copy.
+- **Hashes.** Every file copied gets a record in extended attributes under
+  `user.qrux.revfs.`: a random salt, `SHA-256(salt || data)`,
+  `BLAKE3(salt || data)`, the file's size and modification time, and an
+  ECDSA P-256 signature of the two hashes by a key that lives in the Secure
+  Enclave (one Touch ID per run; `--no-sign` for none). The hashes come from
+  the stream; `--verify` reads each file back past the cache and hashes that.
+  The source gets the same record, so a later copy compares records instead
+  of data, and a source whose data no longer matches its own record is listed
+  in `<timestamp>-qclone-mismatch.txt`. The signing key never leaves the
+  Mac's Secure Enclave; anyone with its public key can check a signature.
+- **Finder's yellow tag** marks anything not finished: a folder until
+  everything in it is done, and a file installed with zeros by `--rescue`.
+  Any other tag is left alone.
+- **`--survey FOLDER`** reports, without copying or writing anything, how the
+  files sit on their disk: extents per file, the gaps between them, and how
+  far the layout's order is from disk order.
+
 ## The display
 
 A full-screen ASCII display, redrawn four times a second:
@@ -218,6 +273,12 @@ A full-screen ASCII display, redrawn four times a second:
   padded so the column stays right-aligned. Each column is aligned down the list; a long path keeps its folders from the top and loses the
   middle of the file name (start and extension stay). A file that was slow and is reading fresh data again is
   green, and goes gray again if it drops back into old data
+- with a spinning source, the phase (sweep, gentle return, grind), what's
+  been skipped, and the next skip, in place of the readers' lines
+- with a spinning destination, the buffer (RAM, scratch, the subtree being
+  read) and the layout
+- the signing key's count and rate; a red line counting source files that
+  don't match their own hashes; a line for a disk in the problem state
 - the error count, the error file, and the last error
 
 When stdout isn't a terminal (a pipe, a log), the display goes to `/dev/tty`,
@@ -242,19 +303,30 @@ and paths are never written to stdout, so a log of a run holds none.
     --chunk SIZE     bytes per read, e.g. 64K, 4M (default: the largest read the
                      source disk takes in one command, at most 256K; measured
                      from the disk's counters when it doesn't say)
-    --order ORDER    hash (default), dfs or dirent: the order files go in
+    --order ORDER    hash (default), dfs or dirent: the order files go in, to an SSD
     --fixed          don't tune: keep --readers and --slow-lane as given
+    --layout L       finder or unix: the order files land on a spinning
+                     destination (default: finder on APFS and HFS+, else unix)
+    --buffer SIZE    RAM for reading ahead of the writer, e.g. 16G
+    --scratch FOLDER a folder on a spare SSD for what the RAM can't hold
+    --medium-src ssd|hdd, --medium-dst ssd|hdd
+                     override what a disk says it is
+    --no-erc         don't cap a spinning source's error recovery
+    --verify         read each file back past the cache and hash that
+    --no-sign        salted hashes only: no signature, no Touch ID
+    --survey         report how a folder's files sit on their disk; no copy
     --errors FILE    where errors go (default: <timestamp>-qclone-errors.txt here)
     --rescue         install files with unreadable spots, zeros there (listed in the
                      error file; a later run tries those spots again)
     --cached         read and write through the OS file cache
     --plain          no full-screen display: a status line every 10 seconds
     --no-color       no colors (NO_COLOR is honored too)
-    --simulate degraded|failing|bridged
+    --simulate degraded|failing|bridged|spinning|weak
                      pretend the source is a degraded SSD (for a demo or a test);
                      "failing" adds some sectors that can't be read; "bridged"
                      is one behind a bridge that cuts reads into 64K commands,
-                     32 at a time in the drive
+                     32 at a time in the drive; "spinning" is a spinning disk,
+                     "weak" one with weak spots that stall it
 ```
 
 Flags may go anywhere on the line, as with rclone. Ctrl-C stops cleanly: reads
@@ -274,9 +346,15 @@ build). Releases are published with `make release VERSION=x.y.z`; see
 ## Building and trying it
 
 ```
-make build       # build/qclone
+make build       # build/qclone and build/qclone-sign (the Secure Enclave signer, Swift)
 make test        # vet and all tests, with the race detector
+make linux-check # vet and compile everything for Linux (amd64 and arm64)
 make demo        # ~1 GB copy on a simulated degraded SSD, to watch the tuner work
+make demo-spinning # the same tree from a simulated spinning disk with weak spots,
+                 # onto a destination treated as spinning: the three phases
+make survey VOL=/path/to/folder   # extents, gaps, and S against disk order
+make sign-bench  # how fast the Secure Enclave signs (one Touch ID)
+make mtime-probe DIR=/path/on/a/disk   # does that file system drop or round a time's fraction
 make demo-fixed  # the same copy the way rclone does it: 4 files at once, one 1M read each
 make demo-rescue # a failing drive: a plain pass, then a --rescue pass
 make install     # copy qclone to ~/bin
@@ -298,10 +376,12 @@ and inside the drive the two are served apart.
 ## Limits
 
 - Local to local only: no cloud remotes.
-- macOS first. The disk counters use IOKit; elsewhere qclone runs without them.
-- Not copied: extended attributes, ACLs, resource forks, Finder tags, file
-  flags, ownership, hard links (each link becomes its own file), and symlink
-  times.
+- macOS first; Linux builds (disk counters from /sys/block, extents from
+  FIEMAP) but its tests haven't been run there yet. No signing on Linux.
+- Copied since v6: extended attributes (and with them resource forks and
+  Finder tags). Not copied: ACLs, file flags, ownership, hard links (each link
+  becomes its own file), symlink times, and the attributes of symlinks.
+- exFAT keeps attributes as `._` files; qclone doesn't work around that.
 - A destination file with unreadable spots stays unfinished until you add
   `--rescue`. The hidden `.part`, `.map` and `.bad` files stay in the
   destination until the file is whole.

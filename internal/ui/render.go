@@ -43,6 +43,10 @@ func Render(f Frame, s copier.Snapshot, h *History) []string {
 
 	top := append(r.header(), r.total()...)
 	tun := r.tuner()
+	if s.Phase != "" {
+		tun = r.spinner() // a spinning source: v5's lanes don't run
+	}
+	tun = append(tun, r.v6()...)
 	disks := r.disks()
 	errs := r.errors()
 	nActive := len(s.Active)

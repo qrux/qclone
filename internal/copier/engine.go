@@ -197,7 +197,9 @@ type Snapshot struct {
 	ScratchHeld, ScratchCap      int64
 	Batches                      int64
 	FlushTime                    time.Duration
-	WriterWaiting                bool // the writer is waiting for the readers
+	WriterWaiting                bool  // the writer is waiting for the readers
+	LandedAdjacent, LandedApart  int64 // files that landed right after the one before, or not
+	LandedSplit                  int64 // files that landed in more than one piece
 
 	// v6: a spinning source.
 	Phase                       string // "sweep", "gentle return", "grind" ("" when the source isn't spinning)
@@ -2243,6 +2245,7 @@ func (e *Engine) Snapshot() Snapshot {
 			s.ScratchCap = w.scratch.cap
 		}
 		s.Batches, s.FlushTime, s.WriterWaiting = w.batches.Load(), time.Duration(w.flushTime.Load()), w.waiting.Load()
+		s.LandedAdjacent, s.LandedApart, s.LandedSplit = w.adjacent.Load(), w.apart.Load(), w.split.Load()
 	}
 	if e.sweepFrom.Load() != 0 {
 		s.Sweep = int(e.sweeps.Load()) + 1

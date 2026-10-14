@@ -29,17 +29,30 @@ import (
 )
 
 const usage = `usage: qclone [flags] SRC [SRC...] DST
+       qclone --survey [--layout L] FOLDER
 
 Copies each SRC into the directory DST (created if missing):
   qclone /path/to/source  DST    copies the directory: DST/source/...
   qclone /path/to/source/ DST    copies what's inside it: DST/...
-Files already at DST with the same size and modification time are skipped.
+Files already at DST with the same size and modification time are skipped
+(and, when both sides carry hash records with the same salt, the same hashes).
+
+Each disk is solid state (ssd) or spinning (hdd), from what it says:
+  ssd -> ssd  read as below (lanes, tries, probes), written anywhere
+  ssd -> hdd  one writer, through the files in layout order; reads run ahead
+  hdd -> ssd  the source read in disk order, flat out; written anywhere
+  hdd -> hdd  disk order into a buffer, a subtree at a time; written in order
+
+Every file copied gets salted SHA-256 and BLAKE3 hashes in extended attributes
+(user.qrux.revfs.*), signed with a Secure Enclave key (one Touch ID per run),
+on the copy and on the source alike, unless the source has a problem.
+Anything not finished wears Finder's yellow tag.
 
 flags:
-Each 32 MiB of a file is a region, judged by its reads: fresh while they come
-back within 50 ms, slow (quarantined) once one doesn't. Once there's nothing
-new to look at, 8 slots probe slow regions again, oldest verdict first, in
-case they read fast now; slow reads never take those slots from them.
+Reading an SSD: each 32 MiB of a file is a region, judged by its reads: fresh
+while they come back within 50 ms, slow (quarantined) once one doesn't. Once
+there's nothing new to look at, 8 slots probe slow regions again, oldest
+verdict first, in case they read fast now.
 
   -j, --readers N      flying reads at the start (default 4): reads of fresh
                        regions. Raised 4 at a time while that makes them faster
@@ -57,26 +70,55 @@ case they read fast now; slow reads never take those slots from them.
                        the source disk takes in one command, at most 256K, so
                        one read is one command; when the disk doesn't say,
                        its own counters show it, and the chunk shrinks to fit)
-      --order ORDER    hash (default): by a hash of each path, among the next 1,024
-                       files found, to mix old and new data; dfs: depth first,
-                       names sorted; dirent: depth first, as the disk lists them
+      --order ORDER    to an SSD: hash (default): by a hash of each path, among
+                       the next 1,024 files found, to mix old and new data;
+                       dfs: depth first, names sorted; dirent: depth first, as
+                       the disk lists them
       --fixed          don't tune: keep --readers and --slow-lane as given
-      --errors FILE    where errors go (default: <timestamp>-qclone-errors.txt here)
-      --rescue         install files that have unreadable spots, with zeros there
-                       (each spot is listed in the error file; a later run
-                       tries those spots again)
+
+Spinning disks:
+      --layout L       the order files land on a spinning destination: finder
+                       (each folder's files in Finder's order, then its
+                       folders) or unix (names byte by byte, files and folders
+                       together). Default: finder on APFS and HFS+, else unix
+      --buffer SIZE    RAM for reading ahead of the writer, e.g. 16G (default:
+                       the smaller of free and half of available memory)
+      --scratch FOLDER a folder on a spare SSD for what the RAM can't hold
+      --medium-src ssd|hdd, --medium-dst ssd|hdd
+                       override what a disk says it is (enclosures and RAID
+                       controllers can say the wrong thing)
+      --no-erc         don't cap a spinning source's error recovery at 7 s
+                       (smartctl -l scterc,70,70, tried when smartctl is there)
+A spinning source is read in three phases: a sweep in disk order that skips
+past any read slower than 0.5 s; a gentle return to what was skipped; then a
+grind of what still fails. A disk that shows a problem (a read error, its own
+error counters moving, a stall) gets nothing written to it; a destination
+with a problem stops the copy.
+
+Hashes:
       --verify         read each file back from the destination, past the
                        cache, and hash that: the hashes then certify what's
                        on the disk, not just what was read
       --no-sign        salted hashes only: no signature, so no Touch ID
+
+      --errors FILE    where errors go (default: <timestamp>-qclone-errors.txt
+                       here); source files that don't match their own hashes
+                       go to <timestamp>-qclone-mismatch.txt beside it
+      --rescue         install files that have unreadable spots, with zeros
+                       there (each spot is listed in the error file; a later
+                       run tries those spots again)
       --cached         read and write through the OS file cache
       --plain          no full-screen display: a status line every 10 seconds
       --no-color       no colors
-      --simulate degraded|failing|bridged
+      --simulate degraded|failing|bridged|spinning|weak
                        pretend the source is a degraded SSD (for a demo or a
                        test); "failing" adds some sectors that can't be read;
                        "bridged" is one behind a bridge that cuts reads into
-                       64K commands, 32 at a time in the drive
+                       64K commands, 32 at a time in the drive; "spinning" is
+                       a spinning disk with files scattered over it; "weak"
+                       adds weak spots that stall it
+      --survey         don't copy: report how FOLDER's files sit on their disk
+                       (extents, gaps, how far the layout is from disk order)
       --version        print the version and exit
   -h, --help           this help
 

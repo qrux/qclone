@@ -590,3 +590,47 @@ func TestRateColumnStaysPut(t *testing.T) {
 		t.Errorf("with a 20 TB file on screen, the size column starts at %d, want %d", got, want)
 	}
 }
+
+// v6's lines: the phase of a spinning source in place of the readers, the
+// buffer, signing, a red mismatch line, and a problem; at every width.
+func TestV6LinesShown(t *testing.T) {
+	now := time.Now()
+	s := fakeSnapshot(now)
+	s.Phase, s.SkippedRanges, s.SkippedBytes, s.SkipSize, s.Sweeps = "sweep", 41, 2_300_000_000, 64<<20, 2
+	s.Ordered, s.Layout, s.BufferHeld, s.BufferRAM, s.ScratchHeld, s.ScratchCap, s.Batches = true, "finder", 9_800_000_000, 17_100_000_000, 0, 931_000_000_000, 12
+	s.Units, s.UnitsIn, s.UnitNow = 40, 7, "Photos/2019/"
+	s.Signing, s.Signed, s.SignTime, s.SigReused = true, 1400, 10*time.Second, 3
+	s.Mismatches, s.MismatchFile = 3, "20261014-100240-qclone-mismatch.txt"
+	s.SrcProblem = "a read took over 500ms: skipping ahead"
+	h := NewHistory(s.Start)
+	f := Frame{W: 140, H: 50, Sources: []string{"/Volumes/Old"}, Dst: "/Volumes/New"}
+	lines := Render(f, s, h)
+	checkFrame(t, lines, 140, 50, "v6")
+	joined := stripANSI(strings.Join(lines, "\n"))
+	for _, want := range []string{
+		"PHASE  sweep   41 ranges skipped, 2.30 GB   skip 67.1 MB   sweep 2",
+		"BUFFER RAM 9.80 GB of 17.1 GB   scratch 0 B of 931 GB   unit 7 of 40: Photos/2019/   finder layout, 12 batches",
+		"SIGN   Secure Enclave  1,400 signed, 140 a second, 3 reused from the source",
+		"MISMATCH 3 source files don't match their hashes: see 20261014-100240-qclone-mismatch.txt",
+		"PROBLEM source: a read took over 500ms: skipping ahead; nothing is written to it",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("frame lacks %q:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "FLYING") || strings.Contains(joined, "READS") {
+		t.Error("v5's lanes shown for a spinning source")
+	}
+	for w := 20; w < 140; w++ {
+		checkFrame(t, Render(Frame{W: w, H: 40, Sources: f.Sources, Dst: f.Dst}, s, h), w, 40, fmt.Sprintf("v6 at width %d", w))
+	}
+	sum := strings.Join(Summary(s), "\n")
+	for _, want := range []string{"spinning source: 2 sweeps, 41 ranges skipped", "written in the finder layout", "3 source files don't match their own hashes", "signed in the Secure Enclave"} {
+		if !strings.Contains(sum, want) {
+			t.Errorf("summary lacks %q:\n%s", want, sum)
+		}
+	}
+	if st := StatusLine(s); !strings.Contains(st, "phase sweep") || strings.Contains(st, "Photos") {
+		t.Errorf("status line: %q", st)
+	}
+}

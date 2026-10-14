@@ -154,6 +154,18 @@ func StatusLine(s copier.Snapshot) string {
 	if s.BadRanges > 0 {
 		parts = append(parts, Bytes(s.BadBytes)+" unreadable in "+plural(int(s.BadRanges), "spot"))
 	}
+	if s.Ordered {
+		parts = append(parts, Bytes(s.BufferHeld)+" read ahead")
+	}
+	if s.Phase != "" {
+		parts = append(parts, "phase "+s.Phase)
+		if s.SkippedRanges > 0 {
+			parts = append(parts, Count(s.SkippedRanges)+" skipped")
+		}
+	}
+	if s.Mismatches > 0 {
+		parts = append(parts, Count(s.Mismatches)+" hash mismatches")
+	}
 	if s.Scanning {
 		parts = append(parts, "scanning")
 	} else if s.Avg > 0 && !s.Done {
@@ -193,6 +205,9 @@ func Summary(s copier.Snapshot) []string {
 	}
 	l1 += "."
 	out := []string{l1}
+	if s.Phase != "" { // a spinning source: none of v5's readers ran
+		return finishSummary(append(out, fmt.Sprintf("qclone: read in disk order, %s at a time, 3 in flight.", Chunk(1<<20))), s)
+	}
 	st := s.Tuner
 	l2 := fmt.Sprintf("qclone: ended at %s", plural(st.Readers, "flying read"))
 	if s.SlowTuner.Mode != "off" {
@@ -218,6 +233,11 @@ func Summary(s copier.Snapshot) []string {
 		l2 += fmt.Sprintf("; %s %s of slow regions, %s came back fresh", Count(s.Probed), noun(int(s.Probed), "probe"), Count(s.ProbedFresh))
 	}
 	out = append(out, l2+".")
+	return finishSummary(out, s)
+}
+
+// finishSummary adds what every run's summary ends with.
+func finishSummary(out []string, s copier.Snapshot) []string {
 	if s.BytesResumed > 0 {
 		out = append(out, fmt.Sprintf("qclone: %s carried over from an earlier run (partial or zero-filled copies), not read again.", Bytes(s.BytesResumed)))
 	}
@@ -231,6 +251,7 @@ func Summary(s copier.Snapshot) []string {
 		}
 		out = append(out, l+".")
 	}
+	out = append(out, summaryV6(s)...)
 	switch {
 	case s.Errors > 0:
 		out = append(out, fmt.Sprintf("qclone: %s errors, written to %s", Count(s.Errors), filepath.Base(s.ErrorFile)))

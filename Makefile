@@ -32,7 +32,7 @@ GOBUILD = go build -trimpath -ldflags "-s -w -X main.version=$(or $(BUILD_VERSIO
 SIGNBUILD = swiftc -O -o build/qclone-sign cmd/qclone-sign/main.swift
 BUILDALL  = $(GOBUILD) -o build/qclone ./cmd/qclone && $(GOBUILD) -o build/mkdemo ./cmd/mkdemo && $(SIGNBUILD)
 .DEFAULT_GOAL := help
-.PHONY: help build test demo demo-fixed demo-rescue install license-probe release brew-check tuner-diag sign-bench survey mtime-probe
+.PHONY: help build test demo demo-fixed demo-rescue install license-probe release brew-check tuner-diag sign-bench survey mtime-probe demo-spinning linux-check
 
 help:
 	@grep -E '^## ' $(firstword $(MAKEFILE_LIST)) | sed 's/^## /  /'
@@ -52,6 +52,13 @@ test:
 ##   minute). The display draws on the terminal; the log gets a status line every 10 s.
 demo:
 	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst && build/qclone --simulate degraded --no-sign --errors $(DEMO)/errors.txt $(DEMO)/src/ $(DEMO)/dst'
+
+## demo-spinning: the demo tree from a simulated spinning disk with weak spots, onto a
+##   destination treated as spinning (finder layout), so you can watch the sweep skip past
+##   weak spots, then the gentle return and the grind, and the buffer feeding the writer.
+##   Ends with status 1: a few weak spots never read, and those files stay unfinished.
+demo-spinning:
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst-spinning && { build/qclone --simulate weak --medium-dst hdd --no-sign --errors $(DEMO)/errors-spinning.txt $(DEMO)/src/ $(DEMO)/dst-spinning || test $$? -eq 1; }'
 
 ## demo-fixed: the same copy the way rclone copies, to compare: 4 files at once, one 1M read
 ##   each, in order, no lanes, never tuned
@@ -92,6 +99,11 @@ mtime-probe:
 ##   checks each; prints the rate and the spread. No file names or paths.
 sign-bench:
 	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/qclone --sign-bench 500'
+
+## linux-check: vet and compile qclone and every test for Linux (amd64 and arm64); it
+##   doesn't run them (that needs a Linux machine)
+linux-check:
+	@cd $(ROOT) && $(LOGGED) sh -c 'for a in amd64 arm64; do GOOS=linux GOARCH=$$a go vet ./... && GOOS=linux GOARCH=$$a go build -o /dev/null ./cmd/qclone && for p in $$(go list ./...); do GOOS=linux GOARCH=$$a go test -c -o /dev/null $$p || exit 1; done && echo linux/$$a: vet and build OK; done'
 
 ## license-probe: which licenses Homebrew's tools use (all, and Go-built), qclone's third-party
 ##   Go modules, and each candidate license's length; writes probe/licenses/out/ (network)
