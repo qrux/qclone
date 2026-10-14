@@ -750,8 +750,8 @@ func (r *renderer) files(room int) []*line {
 	//
 	// The rate and size columns are right-aligned to the widest value on
 	// screen: rates with one decimal and units of one width; the bytes each
-	// file has left to copy (what the slow lane picks by) in kB with
-	// thousands commas, so digits line up down the column; then "/" and its
+	// file has left to copy (what the slow lane picks by) in MB with
+	// thousands commas (kB under 1 MB), as wide as 99 TB; then "/" and its
 	// size, short.
 	type row struct {
 		a                 copier.Active
@@ -763,7 +763,7 @@ func (r *renderer) files(room int) []*line {
 	var rows []row
 	wRate, wLeft, wSize := len(RateCol(0)), 0, 0 // the rate column is as wide as a rate even when none shows, so it never moves
 	for _, a := range r.h.sortFiles(s.Active)[:show] {
-		w := row{a: a, left: KB(max(a.Size-a.Done, 0)), size: SizeCol(a.Size)}
+		w := row{a: a, left: LeftCol(max(a.Size-a.Done, 0)), size: SizeCol(a.Size)}
 		if a.Size > 0 {
 			w.frac = float64(a.Done) / float64(a.Size)
 		}

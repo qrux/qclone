@@ -212,16 +212,24 @@ func RateCol(bps float64) string {
 	return fmt.Sprintf("%5.1f%s", v, units[i])
 }
 
-// KB formats a byte count in kB (1,000 bytes) with thousands commas, so a
-// right-aligned column of sizes lines up digit for digit whatever their size.
-// A positive count shows as at least 1 kB.
-func KB(n int64) string {
+// LeftCol formats the bytes a file has left to copy for the file list: in MB
+// with thousands commas, or in kB under 1 MB, right-aligned in LeftColW
+// columns (enough for 99 TB), so the column never moves. A positive count
+// shows as at least 1 kB.
+func LeftCol(n int64) string {
 	k := (n + 500) / 1000
 	if n > 0 && k == 0 {
 		k = 1
 	}
-	return Count(k) + " kB"
+	s := Count(k) + " kB"
+	if k >= 1000 {
+		s = Count((n+500_000)/1_000_000) + " MB"
+	}
+	return fmt.Sprintf("%*s", LeftColW, s)
 }
+
+// LeftColW is LeftCol's width: "23,456,789 MB", a 2-digit TB in MB.
+const LeftColW = 13
 
 // SizeCol is a size in kB, MB, GB or TB (decimal), always 8 wide: one
 // decimal, padded to three digits, so a column of them stays right-aligned

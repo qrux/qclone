@@ -210,9 +210,9 @@ A full-screen ASCII display, redrawn four times a second:
   moves to the bottom. Files in the slow lane show normally. Rates have one
   decimal and are padded to three digits (" 90.4 kB/s"), so the column never
   moves; then what each file has left to copy (the number the slow lane
-  picks files by) in kB with thousands commas, over its size, short:
-  "2,200,000 kB /   3.4 GB", always one decimal and padded so the column stays
-  right-aligned. Each column is aligned down the list; a long path keeps its folders from the top and loses the
+  picks files by) in MB with thousands commas (kB under 1 MB), as wide as
+  99 TB, over its size, short: "2,200 MB /   3.4 GB", always one decimal and
+  padded so the column stays right-aligned. Each column is aligned down the list; a long path keeps its folders from the top and loses the
   middle of the file name (start and extension stay). A file that was slow and is reading fresh data again is
   green, and goes gray again if it drops back into old data
 - the error count, the error file, and the last error

@@ -405,11 +405,13 @@ func TestRateColLinesUp(t *testing.T) {
 	}
 }
 
-func TestKB(t *testing.T) {
-	cases := map[int64]string{0: "0 kB", 300: "1 kB", 262_144: "262 kB", 2_880_000: "2,880 kB", 1_880_000_000: "1,880,000 kB"}
+func TestLeftCol(t *testing.T) {
+	cases := map[int64]string{0: "0 kB", 300: "1 kB", 262_144: "262 kB", 999_499: "999 kB", 999_500: "1 MB", 2_880_000: "3 MB",
+		1_880_000_000: "1,880 MB", 23_456_789_000_000: "23,456,789 MB"}
 	for n, want := range cases {
-		if got := KB(n); got != want {
-			t.Errorf("KB(%d) = %q, want %q", n, got, want)
+		got := LeftCol(n)
+		if strings.TrimLeft(got, " ") != want || len(got) != LeftColW {
+			t.Errorf("LeftCol(%d) = %q, want %q right-aligned in %d", n, got, want, LeftColW)
 		}
 	}
 }
@@ -468,20 +470,20 @@ func TestFileListColumnsLineUp(t *testing.T) {
 		if strings.Contains(l, "c.bin") {
 			big = stripANSI(l)
 		}
-		of := strings.Index(l, " kB / ")
+		of := strings.Index(l, "B / ")
 		ofs = append(ofs, of)
 		if i := strings.Index(l, "/s"); i > 0 {
 			dots = append(dots, i-strings.LastIndex(l[:i], "."))
 		}
 		if dots != nil && len(ofs) > 1 && of != ofs[0] {
-			t.Errorf("\" kB / \" at column %d, want %d like the first row:\n%s", of, ofs[0], l)
+			t.Errorf("\"B / \" at column %d, want %d like the first row:\n%s", of, ofs[0], l)
 		}
 	}
 	if len(ofs) != 4 {
 		t.Fatalf("found %d file rows", len(ofs))
 	}
-	if !strings.Contains(big, " 860,000 kB /   1.9 GB ") || strings.Contains(big, " of ") {
-		t.Errorf("c.bin should show what it has left to copy over its size, 860,000 kB /   1.9 GB: %q", big)
+	if !strings.Contains(big, "        860 MB /   1.9 GB ") || strings.Contains(big, " of ") {
+		t.Errorf("c.bin should show what it has left to copy over its size, 860 MB /   1.9 GB, the left part 13 wide: %q", big)
 	}
 	for _, d := range dots {
 		if d != dots[0] {
@@ -556,17 +558,22 @@ func TestChartGlyphs(t *testing.T) {
 }
 
 // The rate column doesn't move when the widest rate on screen changes, or
-// when no file has a rate yet.
+// when no file has a rate yet; nor does the size column after the bytes
+// left, however big the files on screen.
 func TestRateColumnStaysPut(t *testing.T) {
+	var huge bool // add a 20 TB file to the list
 	at := func(rates ...float64) int {
 		s := fakeSnapshot(time.Now())
 		s.Active = nil
 		for i, r := range rates {
 			s.Active = append(s.Active, copier.Active{Show: fmt.Sprintf("f%d.bin", i), Size: 1e6, Done: 5e5, Rate: r, RateOK: r > 0, Reading: true, Age: time.Second})
 		}
+		if huge {
+			s.Active = append(s.Active, copier.Active{Show: "huge.img", Size: 20e12, Done: 1e12, Rate: 2e6, RateOK: true, Reading: true, Age: time.Second})
+		}
 		for _, l := range Render(Frame{W: 140, H: 60}, s, NewHistory(s.Start)) {
 			if v := stripANSI(l); strings.Contains(v, "f0.bin") {
-				return strings.Index(v, " kB / ")
+				return strings.Index(v, "B / ")
 			}
 		}
 		return -1
@@ -576,5 +583,9 @@ func TestRateColumnStaysPut(t *testing.T) {
 		if got := at(rates...); got != want {
 			t.Errorf("rates %v: the next column starts at %d, want %d as with 90.4 kB/s", rates, got, want)
 		}
+	}
+	huge = true
+	if got := at(90.4e3); got != want {
+		t.Errorf("with a 20 TB file on screen, the size column starts at %d, want %d", got, want)
 	}
 }
