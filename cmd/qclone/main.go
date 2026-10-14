@@ -166,6 +166,9 @@ func run(args []string) (code int) {
 	noSign := fs.Bool("no-sign", false, "")
 	verify := fs.Bool("verify", false, "")
 	signBench := fs.Int("sign-bench", 0, "")
+	surveyFlag := fs.Bool("survey", false, "")
+	mtimeProbe := fs.Bool("mtime-probe", false, "")
+	layoutFlag := fs.String("layout", "", "")
 	var help bool
 	showVersion := fs.Bool("version", false, "")
 	fs.BoolVar(&help, "help", false, "")
@@ -200,6 +203,12 @@ func run(args []string) (code int) {
 	}
 	if *signBench > 0 {
 		return benchSigning(*signBench)
+	}
+	if *surveyFlag {
+		return runSurvey(pos, *layoutFlag)
+	}
+	if *mtimeProbe {
+		return runMtimeProbe(pos)
 	}
 	bad := func(format string, a ...interface{}) int {
 		fmt.Fprintf(os.Stderr, "qclone: "+format+"\n", a...)

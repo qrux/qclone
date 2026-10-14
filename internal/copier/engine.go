@@ -69,7 +69,8 @@ type Options struct {
 	Errors       *ErrorLog
 	Sim          *sim.Device // pretend the source is this drive
 	Rescue       bool        // install files with unreadable ranges, zeros there
-	Order        plan.Order  // the order files are copied in
+	Order        plan.Order  // the order files are copied in, to a solid-state destination
+	Layout       plan.Layout // the order files land in, on a spinning destination
 
 	Signer     sign.Signer   // signs each record (nil: records are unsigned)
 	Mismatches *ErrorLog     // where source files that don't match their own records are listed
@@ -668,7 +669,7 @@ func (e *Engine) scan(ctx context.Context) {
 		e.scanning.Store(false)
 		e.q.close()
 	}()
-	plan.Walk(ctx, e.plan, e.opt.Order != plan.OrderDirent, func(en plan.Entry) bool {
+	plan.Walk(ctx, e.plan, e.walkSort(), func(en plan.Entry) bool {
 		if en.Err != nil {
 			e.logErr("scan", en.Src, en.Err)
 			return false

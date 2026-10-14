@@ -17,7 +17,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -227,12 +226,11 @@ func ParseOrder(s string) (Order, error) {
 
 func (o Order) String() string { return [...]string{"hash", "dfs", "dirent"}[o] }
 
-// Walk visits every root in order, parents before children: names sorted
-// within each folder, unless sorted is false (then in the file system's own
-// order). A directory that can't be read is reported with Err set and skipped;
-// the walk goes on. When visit returns false for a directory, its contents
-// are skipped.
-func Walk(ctx context.Context, p *Plan, sorted bool, visit func(Entry) bool) error {
+// Walk visits every root in order, parents before children, each folder's
+// entries in the order sort gives (sort.go). A directory that can't be read
+// is reported with Err set and skipped; the walk goes on. When visit returns
+// false for a directory, its contents are skipped.
+func Walk(ctx context.Context, p *Plan, sorted Sort, visit func(Entry) bool) error {
 	for i, r := range p.Roots {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -264,7 +262,7 @@ func Walk(ctx context.Context, p *Plan, sorted bool, visit func(Entry) bool) err
 	return nil
 }
 
-func walkTree(ctx context.Context, top string, sorted bool, fn func(string, fs.FileInfo, error) bool) error {
+func walkTree(ctx context.Context, top string, sorted Sort, fn func(string, fs.FileInfo, error) bool) error {
 	info, err := os.Lstat(top)
 	if err != nil {
 		fn(top, nil, err)
@@ -275,7 +273,7 @@ func walkTree(ctx context.Context, top string, sorted bool, fn func(string, fs.F
 
 // walkFrom visits path, then (for a directory fn kept) everything under it.
 // A directory that can't be listed is visited a second time, with the error.
-func walkFrom(ctx context.Context, path string, info fs.FileInfo, sorted bool, fn func(string, fs.FileInfo, error) bool) error {
+func walkFrom(ctx context.Context, path string, info fs.FileInfo, sorted Sort, fn func(string, fs.FileInfo, error) bool) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -292,9 +290,7 @@ func walkFrom(ctx context.Context, path string, info fs.FileInfo, sorted bool, f
 		fn(path, info, err)
 		return nil
 	}
-	if sorted {
-		sort.Slice(ents, func(a, b int) bool { return ents[a].Name() < ents[b].Name() })
-	}
+	ents = sorted.entries(ents)
 	for _, e := range ents {
 		child := filepath.Join(path, e.Name())
 		fi, err := e.Info()

@@ -40,6 +40,7 @@ import (
 	"syscall"
 	"time"
 
+	"qclone/internal/plan"
 	"qclone/internal/revfs"
 	"qclone/internal/sign"
 	"qclone/internal/tag"
@@ -584,4 +585,16 @@ func (e *Engine) srcRes(i int) time.Duration {
 		e.srcResBy[i] = r
 	}
 	return r
+}
+
+// walkSort is the walk's order: the layout's, for a destination that takes
+// files in order (a spinning one); otherwise --order's, as in v5.
+func (e *Engine) walkSort() plan.Sort {
+	if e.ordered != nil {
+		return e.opt.Layout.Sort()
+	}
+	if e.opt.Order == plan.OrderDirent {
+		return plan.SortDirent
+	}
+	return plan.SortBytes
 }

@@ -32,7 +32,7 @@ GOBUILD = go build -trimpath -ldflags "-s -w -X main.version=$(or $(BUILD_VERSIO
 SIGNBUILD = swiftc -O -o build/qclone-sign cmd/qclone-sign/main.swift
 BUILDALL  = $(GOBUILD) -o build/qclone ./cmd/qclone && $(GOBUILD) -o build/mkdemo ./cmd/mkdemo && $(SIGNBUILD)
 .DEFAULT_GOAL := help
-.PHONY: help build test demo demo-fixed demo-rescue install license-probe release brew-check tuner-diag sign-bench
+.PHONY: help build test demo demo-fixed demo-rescue install license-probe release brew-check tuner-diag sign-bench survey mtime-probe
 
 help:
 	@grep -E '^## ' $(firstword $(MAKEFILE_LIST)) | sed 's/^## /  /'
@@ -68,6 +68,23 @@ demo-rescue:
 ## install: build, then copy qclone and qclone-sign to ~/bin
 install:
 	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && install -m 755 build/qclone build/qclone-sign ~/bin/ && echo installed ~/bin/qclone and ~/bin/qclone-sign'
+
+## survey VOL=folder [LAYOUT=finder|unix]: how the files under a folder sit on their disk
+##   (spec v6.2 5.2, a measurement): extents per file, the gaps between extents in disk
+##   order, and how far the copy's order is from disk order. Read-only: metadata only, no
+##   file data, nothing written. Numbers only; logged by cleanlog, which redacts the
+##   folder's path in the recorded command line.
+survey:
+	@test -n "$(VOL)" || { echo "usage: make survey VOL=/path/to/folder [LAYOUT=finder|unix]"; exit 2; }
+	@cd $(ROOT) && $(GOBUILD) -o build/qclone ./cmd/qclone && cleanlog -n $@ -- build/qclone --survey $(if $(LAYOUT),--layout $(LAYOUT)) "$(VOL)"
+
+## mtime-probe DIR=folder: does the file system holding a folder keep nanosecond times, drop
+##   the fraction, or round it (spec v6.2 5.11.1 item 35: run it on an HFS+ disk)? Makes
+##   one hidden file there, sets its time five ways, reads each back, removes it. Logged
+##   by cleanlog (the folder's path is redacted).
+mtime-probe:
+	@test -n "$(DIR)" || { echo "usage: make mtime-probe DIR=/path/to/folder/on/the/disk"; exit 2; }
+	@cd $(ROOT) && $(GOBUILD) -o build/qclone ./cmd/qclone && cleanlog -n $@ -- build/qclone --mtime-probe "$(DIR)"
 
 ## sign-bench: how fast the Secure Enclave signs (spec v6.2 5.11.7, a measurement): asks for
 ##   Touch ID once (the first run also makes the key, once ever, in ~/Library/Application

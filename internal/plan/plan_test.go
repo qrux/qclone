@@ -123,7 +123,7 @@ func TestWalkMultipleRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	Walk(context.Background(), p, true, func(e Entry) bool {
+	Walk(context.Background(), p, SortBytes, func(e Entry) bool {
 		if e.Err != nil {
 			t.Fatalf("walk error at %s: %v", e.Src, e.Err)
 		}
@@ -145,7 +145,7 @@ func TestWalkFollowsLinkWithSlash(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
-	Walk(context.Background(), p, true, func(e Entry) bool {
+	Walk(context.Background(), p, SortBytes, func(e Entry) bool {
 		if e.Err == nil && e.Info.Mode().IsRegular() {
 			n++
 		}
@@ -166,7 +166,7 @@ func TestWalkReportsUnreadableDirectory(t *testing.T) {
 	defer os.Chmod(locked, 0o755)
 	p, _ := Resolve([]string{filepath.Join(base, "source"), filepath.Join(base, "dst")})
 	errs, files := 0, 0
-	Walk(context.Background(), p, true, func(e Entry) bool {
+	Walk(context.Background(), p, SortBytes, func(e Entry) bool {
 		if e.Err != nil {
 			errs++
 		} else if e.Info.Mode().IsRegular() {
@@ -185,7 +185,7 @@ func TestWalkOrders(t *testing.T) {
 		os.WriteFile(filepath.Join(base, n), nil, 0o644)
 	}
 	p, _ := Resolve([]string{base + "/", filepath.Join(t.TempDir(), "dst")})
-	names := func(sorted bool) string {
+	names := func(sorted Sort) string {
 		var got []string
 		Walk(context.Background(), p, sorted, func(e Entry) bool {
 			if e.Rel != "" {
@@ -195,10 +195,10 @@ func TestWalkOrders(t *testing.T) {
 		})
 		return strings.Join(got, "")
 	}
-	if got := names(true); got != "abc" {
+	if got := names(SortBytes); got != "abc" {
 		t.Fatalf("sorted walk = %q", got)
 	}
-	if got := names(false); len(got) != 3 {
+	if got := names(SortDirent); len(got) != 3 {
 		t.Fatalf("unsorted walk = %q, want all three in any order", got)
 	}
 	for in, want := range map[string]Order{"hash": OrderHash, "dfs": OrderDFS, "dirent": OrderDirent} {
