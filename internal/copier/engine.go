@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"qclone/internal/devstat"
+	"qclone/internal/extent"
 	"qclone/internal/plan"
 	"qclone/internal/rate"
 	"qclone/internal/revfs"
@@ -67,7 +68,7 @@ type Options struct {
 	ModifyWindow time.Duration // mtimes this close count as equal
 	Retries      int           // read attempts per chunk
 	Errors       *ErrorLog
-	Sim          *sim.Device // pretend the source is this drive
+	Sim          sim.Drive   // pretend the source is this drive
 	Rescue       bool        // install files with unreadable ranges, zeros there
 	Order        plan.Order  // the order files are copied in, to a solid-state destination
 	Layout       plan.Layout // the order files land in, on a spinning destination
@@ -80,6 +81,7 @@ type Options struct {
 	SrcMedium, DstMedium string // "ssd" or "hdd" to override what the disk says (--medium-src, --medium-dst)
 	Buffer               int64  // RAM for the reorder buffer (0: the smaller of free and half of available)
 	Scratch              string // a folder on a spare SSD for what the buffer can't hold in RAM
+	NoERC                bool   // don't cap a spinning source's error recovery (--no-erc)
 }
 
 // hashWindow is how many found files hash order chooses among.
@@ -196,6 +198,16 @@ type Snapshot struct {
 	Batches                      int64
 	FlushTime                    time.Duration
 	WriterWaiting                bool // the writer is waiting for the readers
+
+	// v6: a spinning source.
+	Phase                       string // "sweep", "gentle return", "grind" ("" when the source isn't spinning)
+	SkippedRanges, SkippedBytes int64  // skipped by skip-ahead (and read errors) in the sweep
+	SkipSize                    int64  // skip-ahead's next jump
+	Returned, Ground            int64  // bytes the gentle return and the grind got back
+	Sweeps                      int    // the elevator's sweeps so far
+	Units, UnitsIn              int64  // units planned, and admitted to the elevator
+	UnitNow                     string // the unit admitted last
+	ERC                         string // what came of capping the source drive's error recovery
 }
 
 type file struct {
@@ -238,6 +250,12 @@ type file struct {
 	signed     chan struct{} // closed once rec is signed (or signing failed)
 	partTagged bool          // its part wears the yellow tag
 	mapped     bool          // a .map was saved for it this run
+
+	// A spinning source's (sweep.go).
+	extents []extent.Extent // where it sits on the source disk
+	pieces  []piece         // waiting to join the elevator
+	todo    int64           // bytes to read this run
+	skipSet ranges          // skipped, for the gentle return (rangeMu)
 
 	// Rescue (rescue.go). base is the part's name without ".part" when it can
 	// be resumed: the plain claim, not a numbered one.
@@ -397,6 +415,8 @@ type Engine struct {
 	dirByDst                                map[string]*dirState
 	walkOver                                bool // e.dirMu
 	ordered                                 *orderedWriter
+	sw                                      *sweeper    // a spinning source's state
+	direct                                  atomic.Bool // write straight into parts, even with the ordered writer (it has finished)
 	dstHDD                                  bool
 	srcHow, dstHow                          string
 	startErr                                error                 // why Run can't start (the scratch disk)
@@ -625,6 +645,9 @@ func (e *Engine) Run(ctx context.Context) error {
 			w.src.Close()
 		}
 	}()
+	if e.startErr != nil {
+		return e.startErr
+	}
 	if err := os.MkdirAll(e.plan.Dst, 0o755); err != nil {
 		return err
 	}
@@ -639,15 +662,12 @@ func (e *Engine) Run(ctx context.Context) error {
 		e.gate.openAll()
 	}()
 
-	var wg sync.WaitGroup
+	var wg sync.WaitGroup // v5's workers
 	e.scanEnd = make(chan struct{})
 	go func() {
 		defer close(e.scanEnd)
 		e.scan(ctx)
 	}()
-	if e.startErr != nil {
-		return e.startErr
-	}
 	var writerDone chan struct{}
 	if w := e.ordered; w != nil {
 		writerDone = make(chan struct{})
@@ -656,13 +676,15 @@ func (e *Engine) Run(ctx context.Context) error {
 			w.run(ctx, e.scanEnd)
 		}()
 	}
-	go e.dispatch(ctx)
-	for i := range e.workers {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			e.worker(ctx, id)
-		}(i)
+	if e.sw == nil {
+		go e.dispatch(ctx)
+		for i := range e.workers {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
+				e.worker(ctx, id)
+			}(i)
+		}
 	}
 	stop := make(chan struct{})
 	ctlDone := make(chan struct{})
@@ -684,14 +706,18 @@ func (e *Engine) Run(ctx context.Context) error {
 			}
 		}
 	}()
-	wg.Wait()
-	<-e.scanEnd // nothing may log after Run returns
-	if w := e.ordered; w != nil {
-		w.close()
-		<-writerDone
-		if w.scratch != nil {
-			w.scratch.close()
+	if e.sw != nil {
+		e.sweepAll(ctx, writerDone) // a spinning source: it closes the writer itself
+	} else {
+		wg.Wait()
+		if w := e.ordered; w != nil {
+			w.close()
+			<-writerDone
 		}
+	}
+	<-e.scanEnd // nothing may log after Run returns
+	if w := e.ordered; w != nil && w.scratch != nil {
+		w.scratch.close()
 	}
 	close(stop)
 	<-ctlDone
@@ -1671,7 +1697,7 @@ func (e *Engine) openPartFile(f *file) (*os.File, error) {
 // store puts a chunk that was read where it goes: at its offset in the part
 // (a solid-state destination), or in the ordered writer's buffer.
 func (e *Engine) store(f *file, off int64, b []byte) error {
-	if w := e.ordered; w != nil {
+	if w := e.ordered; w != nil && !e.direct.Load() {
 		if err := w.put(f, off, b); err != nil {
 			f.fail("buffer", err)
 			return err
@@ -1815,9 +1841,12 @@ func (e *Engine) release(f *file) {
 }
 
 func (e *Engine) finish(f *file) {
-	if w := e.ordered; w != nil {
+	if w := e.ordered; w != nil && !e.direct.Load() {
 		w.readerDone(f) // the writer finishes it, in S order
 		return
+	}
+	if e.sw != nil && !f.failed.Load() && (!f.canceled.Load() || f.resuming) {
+		e.ensureOpen(f, true) // the sweep may have closed it, or never needed to open it
 	}
 	e.settle(f)
 }
@@ -1837,8 +1866,10 @@ func (e *Engine) settle(f *file) {
 		f.sf.Close()
 		f.sf = nil
 	}
+	e.forget(f)
 	f.rangeMu.Lock()
 	bad := f.badSet.clone()
+	skipped := len(f.skipSet) > 0
 	f.rangeMu.Unlock()
 	failed, canceled := f.failed.Load(), f.canceled.Load()
 	// A file re-reading the holes of an earlier rescue is installed whatever
@@ -1846,12 +1877,15 @@ func (e *Engine) settle(f *file) {
 	rescue := len(bad) > 0 && (e.opt.Rescue || f.patch != nil)
 	kept := false
 	var rec *revfs.Record
+	deferred := !failed && !canceled && skipped
 	switch {
 	case !failed && canceled && f.df == nil && f.resuming:
 		// Stopped before the writer reached it: an earlier run's part and
 		// map stay as they were.
 	case failed || f.df == nil:
 		e.discard(f)
+	case deferred:
+		kept = e.keepPart(f) // the later phases come back for the skipped ranges
 	case canceled || (len(bad) > 0 && !rescue):
 		kept = e.keepPart(f)
 	default:
@@ -1870,6 +1904,12 @@ func (e *Engine) settle(f *file) {
 		e.releaseTmp(f.tmp)
 	}
 	switch {
+	case deferred && kept:
+		e.deferFile(f)
+	case deferred:
+		f.fail("keep", fmt.Errorf("its part couldn't be kept for the skipped ranges"))
+		failed = true
+		fallthrough
 	case failed:
 		f.errMu.Lock()
 		e.logErr(f.failOp, f.src, f.failErr)
@@ -1918,7 +1958,7 @@ func (e *Engine) discard(f *file) {
 // any worth keeping and the part can be found again; otherwise it discards it.
 func (e *Engine) keepPart(f *file) bool {
 	f.rangeMu.Lock()
-	have := f.doneSet.total()
+	have := f.doneSet.total() + f.skipSet.total() // skipped ranges are worth a map too: the next run starts there
 	f.rangeMu.Unlock()
 	if f.base == "" || have == 0 || f.df == nil {
 		e.discard(f)
@@ -2022,6 +2062,7 @@ func (e *Engine) control(stop <-chan struct{}) {
 		case now := <-tick.C:
 			at := now.Sub(e.start)
 			e.markStuck(at)
+			e.watchStalls(now)
 			e.pollDevices(now, false)
 			e.measureSplit(now)
 			end := e.nearEnd(now)
@@ -2190,6 +2231,7 @@ func (e *Engine) Snapshot() Snapshot {
 	if e.opt.Mismatches != nil {
 		s.MismatchFile = e.opt.Mismatches.Path()
 	}
+	e.sweepSnapshot(&s)
 	s.SrcProfile, s.DstProfile = profileName(e.srcHDD), profileName(e.dstHDD)
 	s.SrcProfileHow, s.DstProfileHow = e.srcHow, e.dstHow
 	if w := e.ordered; w != nil {

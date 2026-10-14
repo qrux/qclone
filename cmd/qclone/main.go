@@ -186,6 +186,7 @@ func run(args []string) (code int) {
 	scratchFlag := fs.String("scratch", "", "")
 	mediumSrc := fs.String("medium-src", "", "")
 	mediumDst := fs.String("medium-dst", "", "")
+	noERC := fs.Bool("no-erc", false, "")
 	var help bool
 	showVersion := fs.Bool("version", false, "")
 	fs.BoolVar(&help, "help", false, "")
@@ -281,7 +282,7 @@ func run(args []string) (code int) {
 			return bad("--scratch must be a folder")
 		}
 	}
-	var dev *sim.Device
+	var dev sim.Drive // an interface: left nil, not a nil pointer, when not simulating
 	switch *simulate {
 	case "":
 	case "degraded":
@@ -290,8 +291,12 @@ func run(args []string) (code int) {
 		dev = sim.NewDevice(sim.Failing())
 	case "bridged":
 		dev = sim.NewDevice(sim.Bridged())
+	case "spinning":
+		dev = sim.NewHDD(sim.Spinning())
+	case "weak":
+		dev = sim.NewHDD(sim.WeakSpinning())
 	default:
-		return bad("--simulate knows \"degraded\", \"failing\" and \"bridged\"")
+		return bad("--simulate knows \"degraded\", \"failing\", \"bridged\", \"spinning\" and \"weak\"")
 	}
 	p, err := plan.Resolve(pos)
 	if err != nil {
@@ -368,6 +373,7 @@ func run(args []string) (code int) {
 		Scratch:      *scratchFlag,
 		SrcMedium:    *mediumSrc,
 		DstMedium:    *mediumDst,
+		NoERC:        *noERC,
 	})
 	hist := ui.NewHistory(eng.Snapshot().Start)
 	var tui *ui.TUI

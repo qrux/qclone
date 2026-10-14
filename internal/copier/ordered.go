@@ -68,6 +68,7 @@ type orderedWriter struct {
 	scratch            *scratch
 	noMore             bool     // no more files will come
 	started            bool     // the skeleton is done and writing has begun
+	finished           bool     // the writer has stopped: metadata is done at once
 	later              []func() // metadata for the batch's end
 
 	// The writer goroutine's own.
@@ -242,7 +243,7 @@ func (w *orderedWriter) roomLocked(inflight, n int64) bool {
 // the middle of one; before writing has begun (the skeleton), it's done now.
 func (w *orderedWriter) metaLater(f func()) {
 	w.mu.Lock()
-	if !w.started {
+	if !w.started || w.finished {
 		w.mu.Unlock()
 		f()
 		return
@@ -425,6 +426,9 @@ func (w *orderedWriter) run(ctx context.Context, skeleton <-chan struct{}) {
 		case stepDone:
 			w.endBatch()
 			w.endBatch() // --verify: the last batch is read back now
+			w.mu.Lock()
+			w.finished = true
+			w.mu.Unlock()
 			w.stopAll()
 			return
 		}

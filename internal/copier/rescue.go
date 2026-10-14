@@ -103,6 +103,25 @@ func (r ranges) gaps(size int64) ranges {
 
 func (r ranges) clone() ranges { return append(ranges(nil), r...) }
 
+// minus is r without [off, off+n).
+func (r ranges) minus(off, n int64) ranges {
+	end := off + n
+	var out ranges
+	for _, s := range r {
+		if s.end() <= off || s.Off >= end {
+			out = append(out, s)
+			continue
+		}
+		if s.Off < off {
+			out = append(out, span{s.Off, off - s.Off})
+		}
+		if s.end() > end {
+			out = append(out, span{end, s.end() - end})
+		}
+	}
+	return out
+}
+
 func (r ranges) pairs() [][2]int64 {
 	p := make([][2]int64, len(r))
 	for i, s := range r {
@@ -146,11 +165,12 @@ func (r ranges) describe(max int) string {
 // mapFile is the record kept beside a part (.map) or a rescued file (.bad).
 type mapFile struct {
 	V     int        `json:"v"`
-	Name  string     `json:"name"`     // the destination file's name
-	Size  int64      `json:"size"`     // the source's size...
-	MTime int64      `json:"mtime_ns"` // ...and modification time, when the record was made
-	Done  [][2]int64 `json:"done"`     // [offset, length] written to the part
-	Bad   [][2]int64 `json:"bad"`      // [offset, length] that could not be read
+	Name  string     `json:"name"`           // the destination file's name
+	Size  int64      `json:"size"`           // the source's size...
+	MTime int64      `json:"mtime_ns"`       // ...and modification time, when the record was made
+	Done  [][2]int64 `json:"done"`           // [offset, length] written to the part
+	Bad   [][2]int64 `json:"bad"`            // [offset, length] that could not be read
+	Skip  [][2]int64 `json:"skip,omitempty"` // [offset, length] skipped by a spinning source's sweep: the next run starts there at the gentle return
 }
 
 func loadMap(path string) (*mapFile, error) {
@@ -222,7 +242,7 @@ func (e *Engine) addBad(f *file, off, n int64) {
 	if before == 0 {
 		e.badFiles.Add(1)
 	}
-	if w := e.ordered; w != nil {
+	if w := e.ordered; w != nil && !e.direct.Load() {
 		w.hole(f, off, n)
 	}
 	e.badRanges.Add(int64(after - before))
@@ -316,6 +336,9 @@ func (e *Engine) prepare(f *file) {
 		}
 		f.doneSet = done
 		f.resuming = true
+		if skip, ok := fromPairs(m.Skip, f.size); ok && e.sw != nil {
+			f.skipSet = skip // a spinning source: these go to the gentle return
+		}
 	}
 	if n := f.doneSet.total(); n > 0 {
 		f.done.Add(n)
@@ -346,7 +369,7 @@ func (e *Engine) loadMarker(f *file) ranges {
 // saveProgress records a part's progress, after making sure the disk has it.
 func (e *Engine) saveProgress(f *file) error {
 	f.rangeMu.Lock()
-	m := &mapFile{V: 1, Name: filepath.Base(f.dst), Size: f.size, MTime: f.mtime.UnixNano(), Done: f.doneSet.pairs(), Bad: f.badSet.pairs()}
+	m := &mapFile{V: 1, Name: filepath.Base(f.dst), Size: f.size, MTime: f.mtime.UnixNano(), Done: f.doneSet.pairs(), Bad: f.badSet.pairs(), Skip: f.skipSet.pairs()}
 	f.dirty = false
 	f.rangeMu.Unlock()
 	if err := syscall.Fsync(int(f.df.Fd())); err != nil {

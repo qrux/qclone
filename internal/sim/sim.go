@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"qclone/internal/devstat"
+	"qclone/internal/extent"
 )
 
 // Region is how one part of the drive behaves.
@@ -201,6 +202,17 @@ func (p Profile) RegionFor(key string, size, off int64) Region {
 		}
 	}
 	return p.Fast
+}
+
+// Drive is a simulated source disk: Device (a solid-state one) or HDD.
+type Drive interface {
+	devstat.Source
+	ReadAt(key string, size int64, f io.ReaderAt, buf []byte, off int64) (int, error)
+}
+
+// Mapper is a simulated disk that says where each file sits on it.
+type Mapper interface {
+	Extents(key string, size int64) []extent.Extent
 }
 
 // Device runs the model in real time and counts what it did, so it can stand

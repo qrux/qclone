@@ -269,7 +269,7 @@ func (e *Engine) tagAdd(path string) {
 	if !tag.Enabled || e.dstProblem.on.Load() {
 		return
 	}
-	if e.ordered != nil {
+	if e.ordered != nil && !e.direct.Load() {
 		e.ordered.metaLater(func() { tag.Add(path) })
 		return
 	}
@@ -280,7 +280,7 @@ func (e *Engine) tagRemove(path string, keep bool) {
 	if !tag.Enabled || e.dstProblem.on.Load() {
 		return
 	}
-	if e.ordered != nil {
+	if e.ordered != nil && !e.direct.Load() {
 		e.ordered.metaLater(func() { tag.Remove(path, keep) })
 		return
 	}
@@ -638,6 +638,10 @@ func (e *Engine) setProfiles() {
 	}
 	if m := e.opt.DstMedium; m != "" {
 		e.dstHDD, e.dstHow = m == "hdd", "set"
+	}
+	if e.srcHDD {
+		e.sw = &sweeper{el: newElevator()}
+		e.sw.skipSize.Store(skipStart)
 	}
 	if !e.dstHDD {
 		return
