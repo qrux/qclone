@@ -208,7 +208,8 @@ A full-screen ASCII display, redrawn four times a second:
   first, so the bars step down. Files that are quarantined (paused), or parked with no read in flight,
   are grayed out, and a file quarantined for 8 frames in a row (2 seconds)
   moves to the bottom. Files in the slow lane show normally. Rates have one
-  decimal; then what each file has left to copy (the number the slow lane
+  decimal and are padded to three digits (" 90.4 kB/s"), so the column never
+  moves; then what each file has left to copy (the number the slow lane
   picks files by) in kB with thousands commas, over its size, short:
   "2,200,000 kB /   3.4 GB", always one decimal and padded so the column stays
   right-aligned. Each column is aligned down the list; a long path keeps its folders from the top and loses the

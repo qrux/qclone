@@ -392,15 +392,15 @@ func TestChartFillsItsWidth(t *testing.T) {
 }
 
 func TestRateColLinesUp(t *testing.T) {
-	cases := map[float64]string{101e3: "101.0 kB/s", 83.4e3: "83.4 kB/s", 6.93e3: "6.9 kB/s", 1.3e6: "1.3 MB/s",
-		999.96e3: "1.0 MB/s", 500: "500.0  B/s", 1e-6: "0.1  B/s"}
+	cases := map[float64]string{101e3: "101.0 kB/s", 83.4e3: " 83.4 kB/s", 6.93e3: "  6.9 kB/s", 1.3e6: "  1.3 MB/s",
+		999.96e3: "  1.0 MB/s", 500: "500.0  B/s", 1e-6: "  0.1  B/s", 0: "  0.0  B/s"}
 	for v, want := range cases {
 		got := RateCol(v)
 		if got != want {
 			t.Errorf("RateCol(%g) = %q, want %q", v, got, want)
 		}
-		if from := len(got) - strings.Index(got, "."); from != 7 {
-			t.Errorf("RateCol(%g) = %q: the decimal point is %d from the end, want 7 like every other", v, got, from)
+		if len(got) != 10 || strings.Index(got, ".") != 3 {
+			t.Errorf("RateCol(%g) = %q: want 10 wide with the decimal point at 3, like every other", v, got)
 		}
 	}
 }
@@ -551,6 +551,30 @@ func TestChartGlyphs(t *testing.T) {
 	for f, want := range map[float64]byte{0: ' ', 0.2: '.', 0.5: ':', 0.9: '|', 1: '|'} {
 		if got := glyph(f); got != want {
 			t.Errorf("glyph(%v) = %q; want %q", f, got, want)
+		}
+	}
+}
+
+// The rate column doesn't move when the widest rate on screen changes, or
+// when no file has a rate yet.
+func TestRateColumnStaysPut(t *testing.T) {
+	at := func(rates ...float64) int {
+		s := fakeSnapshot(time.Now())
+		s.Active = nil
+		for i, r := range rates {
+			s.Active = append(s.Active, copier.Active{Show: fmt.Sprintf("f%d.bin", i), Size: 1e6, Done: 5e5, Rate: r, RateOK: r > 0, Reading: true, Age: time.Second})
+		}
+		for _, l := range Render(Frame{W: 140, H: 60}, s, NewHistory(s.Start)) {
+			if v := stripANSI(l); strings.Contains(v, "f0.bin") {
+				return strings.Index(v, " kB / ")
+			}
+		}
+		return -1
+	}
+	want := at(90.4e3)
+	for _, rates := range [][]float64{{102e3}, {7.9e3, 90.4e3}, {102e3, 8.4e3}, {0}} {
+		if got := at(rates...); got != want {
+			t.Errorf("rates %v: the next column starts at %d, want %d as with 90.4 kB/s", rates, got, want)
 		}
 	}
 }

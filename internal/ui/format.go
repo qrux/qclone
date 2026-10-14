@@ -195,9 +195,10 @@ func Clean(s string) string {
 	}, s)
 }
 
-// RateCol formats a rate for the file list's column: always one decimal, and a
-// unit padded to one width ("  B/s", " kB/s", " MB/s"), so right-aligned rates
-// line up on the decimal point. A positive rate never shows as 0.0.
+// RateCol formats a rate for the file list's column, always 10 wide: one
+// decimal, padded to three digits, and a unit padded to one width
+// ("101.0 kB/s", "  6.9 kB/s", "  1.3 MB/s"), so the column never moves. A
+// positive rate never shows as 0.0.
 func RateCol(bps float64) string {
 	units := []string{"  B/s", " kB/s", " MB/s", " GB/s", " TB/s"}
 	v, i := bps, 0
@@ -208,7 +209,7 @@ func RateCol(bps float64) string {
 	if bps > 0 && v < 0.1 {
 		v = 0.1
 	}
-	return fmt.Sprintf("%.1f%s", v, units[i])
+	return fmt.Sprintf("%5.1f%s", v, units[i])
 }
 
 // KB formats a byte count in kB (1,000 bytes) with thousands commas, so a

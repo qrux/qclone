@@ -761,7 +761,7 @@ func (r *renderer) files(room int) []*line {
 		fill              style
 	}
 	var rows []row
-	wRate, wLeft, wSize := 0, 0, 0
+	wRate, wLeft, wSize := len(RateCol(0)), 0, 0 // the rate column is as wide as a rate even when none shows, so it never moves
 	for _, a := range r.h.sortFiles(s.Active)[:show] {
 		w := row{a: a, left: KB(max(a.Size-a.Done, 0)), size: SizeCol(a.Size)}
 		if a.Size > 0 {
