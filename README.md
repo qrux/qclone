@@ -189,7 +189,7 @@ A full-screen ASCII display, redrawn four times a second:
 
 - an overall progress bar, counts and ETA
 - a log-scale speed chart (2 MB/s and 500 MB/s on one chart), colored by how
-  slow each moment was, with the reads in flight charted beneath it. It starts
+  slow each moment was (a cell is `.` a third full, `:` two thirds, `|` full), with the reads in flight charted beneath it. It starts
   at the first byte copied (time spent scanning or skipping unchanged files
   isn't drawn), its columns split the copy so far evenly across the width (the
   last 30 minutes at most), its axis follows the range on screen with every row
@@ -204,12 +204,13 @@ A full-screen ASCII display, redrawn four times a second:
   op, time per read, queue depth, the disk's own error and retry counters). The
   source's size per op should match the chunk: if it's smaller, something
   below cut the reads up
-- one progress bar per file in flight, furthest along first, so the bars step
-  down. Files that are quarantined (paused), or parked with no read in flight,
+- one progress bar per file in flight (`[------->....]`), furthest along
+  first, so the bars step down. Files that are quarantined (paused), or parked with no read in flight,
   are grayed out, and a file quarantined for 8 frames in a row (2 seconds)
   moves to the bottom. Files in the slow lane show normally. Rates have one
-  decimal and sizes are all in kB with thousands commas, each column aligned
-  down the list; a long path keeps its folders from the top and loses the
+  decimal, and what each file has left to copy ("860,000 kB remaining", the
+  number the slow lane picks files by) is in kB with thousands commas, each
+  column aligned down the list; a long path keeps its folders from the top and loses the
   middle of the file name (start and extension stay). A file that was slow and is reading fresh data again is
   green, and goes gray again if it drops back into old data
 - the error count, the error file, and the last error

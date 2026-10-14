@@ -447,21 +447,28 @@ func TestFileListColumnsLineUp(t *testing.T) {
 		{Show: "d.bin", Size: 3_000, Done: 0, Reading: true, Age: 20 * time.Second},
 	}
 	var dots, ofs []int
+	big := ""
 	for _, l := range Render(Frame{W: 140, H: 60}, s, NewHistory(s.Start)) {
 		if !strings.Contains(l, ".bin") {
 			continue
 		}
-		of := strings.Index(l, " of ")
+		if strings.Contains(l, "c.bin") {
+			big = stripANSI(l)
+		}
+		of := strings.Index(l, " kB remaining")
 		ofs = append(ofs, of)
 		if i := strings.Index(l, "/s"); i > 0 {
 			dots = append(dots, i-strings.LastIndex(l[:i], "."))
 		}
 		if dots != nil && len(ofs) > 1 && of != ofs[0] {
-			t.Errorf("\" of \" at column %d, want %d like the first row:\n%s", of, ofs[0], l)
+			t.Errorf("\" kB remaining\" at column %d, want %d like the first row:\n%s", of, ofs[0], l)
 		}
 	}
 	if len(ofs) != 4 {
 		t.Fatalf("found %d file rows", len(ofs))
+	}
+	if !strings.Contains(big, " 860,000 kB remaining ") || strings.Contains(big, " of ") {
+		t.Errorf("c.bin should show what it has left to copy, 860,000 kB, not done of total: %q", big)
 	}
 	for _, d := range dots {
 		if d != dots[0] {

@@ -749,19 +749,20 @@ func (r *renderer) files(room int) []*line {
 	// green, until it's quarantined again.
 	//
 	// The rate and size columns are right-aligned to the widest value on
-	// screen: rates with one decimal and units of one width, sizes all in kB
-	// with thousands commas, so digits line up down the column.
+	// screen: rates with one decimal and units of one width, and the bytes
+	// each file has left to copy (what the slow lane picks by) in kB with
+	// thousands commas, so digits line up down the column.
 	type row struct {
 		a                 copier.Active
 		frac              float64
-		rate, done, total string
+		rate, left        string
 		rateSt, num, name style
 		fill              style
 	}
 	var rows []row
-	wRate, wDone, wTotal := 0, 0, 0
+	wRate, wLeft := 0, 0
 	for _, a := range r.h.sortFiles(s.Active)[:show] {
-		w := row{a: a, done: KB(a.Done), total: KB(a.Size)}
+		w := row{a: a, left: KB(max(a.Size-a.Done, 0))}
 		if a.Size > 0 {
 			w.frac = float64(a.Done) / float64(a.Size)
 		}
@@ -784,8 +785,7 @@ func (r *renderer) files(room int) []*line {
 			w.rate, w.rateSt = "wait "+Ago(a.Age), yellow
 		}
 		wRate = max(wRate, len(w.rate))
-		wDone = max(wDone, len(w.done))
-		wTotal = max(wTotal, len(w.total))
+		wLeft = max(wLeft, len(w.left))
 		rows = append(rows, w)
 	}
 	for _, w := range rows {
@@ -793,7 +793,7 @@ func (r *renderer) files(room int) []*line {
 		bar(l, barW, w.frac, w.fill, "-")
 		l.add(w.name, fmt.Sprintf(" %6s  ", Percent(w.frac)))
 		l.add(w.rateSt, fmt.Sprintf("%*s", wRate, w.rate))
-		l.add(gray, fmt.Sprintf("  %*s of %*s  ", wDone, w.done, wTotal, w.total))
+		l.add(gray, fmt.Sprintf("  %*s remaining  ", wLeft, w.left))
 		l.add(w.name, FitPath(Clean(w.a.Show), r.W-l.w))
 		out = append(out, l)
 	}
