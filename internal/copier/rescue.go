@@ -222,6 +222,9 @@ func (e *Engine) addBad(f *file, off, n int64) {
 	if before == 0 {
 		e.badFiles.Add(1)
 	}
+	if w := e.ordered; w != nil {
+		w.hole(f, off, n)
+	}
 	e.badRanges.Add(int64(after - before))
 	e.badBytes.Add(afterBytes - beforeBytes)
 }
@@ -259,12 +262,9 @@ func (e *Engine) salvage(f *file, canceled func() bool, b []byte, off int64) int
 			e.readBytes.Add(int64(k))
 			switch {
 			case k == len(piece):
-				if _, werr := f.df.WriteAt(piece, p.Off); werr != nil {
-					e.writeFailed(f, werr)
+				if e.store(f, p.Off, piece) != nil {
 					return
 				}
-				e.feed(f, p.Off, piece)
-				e.addDone(f, p.Off, p.Len)
 				good += len(piece)
 			case err == nil || err == io.EOF:
 				f.fail(fmt.Sprintf("read at byte %d", p.Off), fmt.Errorf("file shrank while being copied (was %d bytes)", f.size))
@@ -352,12 +352,19 @@ func (e *Engine) saveProgress(f *file) error {
 	if err := syscall.Fsync(int(f.df.Fd())); err != nil {
 		return err
 	}
-	return saveMap(mapPath(f.base), m)
+	if err := saveMap(mapPath(f.base), m); err != nil {
+		return err
+	}
+	f.mapped = true
+	return nil
 }
 
 // flushMaps writes progress for files that have been going a while, so a
 // crash or a forced quit loses at most a couple of seconds of work.
 func (e *Engine) flushMaps(now time.Time) {
+	if e.ordered != nil {
+		return // the ordered writer saves maps at each batch's end
+	}
 	e.mu.Lock()
 	var fs []*file
 	for f := range e.active {

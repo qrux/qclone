@@ -43,6 +43,7 @@ import (
 	"qclone/internal/plan"
 	"qclone/internal/revfs"
 	"qclone/internal/sign"
+	"qclone/internal/sysmem"
 	"qclone/internal/tag"
 	"qclone/internal/xattr"
 )
@@ -597,4 +598,63 @@ func (e *Engine) walkSort() plan.Sort {
 		return plan.SortDirent
 	}
 	return plan.SortBytes
+}
+
+func profileName(hdd bool) string {
+	if hdd {
+		return "hdd"
+	}
+	return "ssd"
+}
+
+// setProfiles decides how each side is treated (spec v6.2 5.1): spinning or
+// solid state, from what each disk says (a source is spinning if any of its
+// disks is), unless --medium-src or --medium-dst says otherwise. A disk that
+// says nothing counts as solid state, as in v5. A spinning destination gets
+// the ordered writer and its reorder buffer.
+func (e *Engine) setProfiles() {
+	var srcSaid, dstSaid bool
+	for _, w := range e.devs {
+		rot := w.view.Info.Medium == "Rotational"
+		said := w.view.Info.Medium != ""
+		if w.role != "dest" {
+			e.srcHDD = e.srcHDD || rot
+			srcSaid = srcSaid || said
+		}
+		if w.role != "source" {
+			e.dstHDD = e.dstHDD || rot
+			dstSaid = dstSaid || said
+		}
+	}
+	how := func(said bool) string {
+		if said {
+			return "from the disk"
+		}
+		return "not known"
+	}
+	e.srcHow, e.dstHow = how(srcSaid), how(dstSaid)
+	if m := e.opt.SrcMedium; m != "" {
+		e.srcHDD, e.srcHow = m == "hdd", "set"
+	}
+	if m := e.opt.DstMedium; m != "" {
+		e.dstHDD, e.dstHow = m == "hdd", "set"
+	}
+	if !e.dstHDD {
+		return
+	}
+	ram := e.opt.Buffer
+	if ram <= 0 {
+		ram = sysmem.Default()
+	}
+	if ram <= 0 {
+		ram = 1 << 30
+	}
+	var sc *scratch
+	if e.opt.Scratch != "" {
+		var err error
+		if sc, err = newScratch(e.opt.Scratch); err != nil {
+			e.startErr = fmt.Errorf("the scratch folder: %v", err)
+		}
+	}
+	e.ordered = newOrderedWriter(e, ram, sc)
 }

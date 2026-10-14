@@ -127,17 +127,30 @@ func versionString() string {
 }
 
 func parseSize(s string) (int, error) {
+	n, err := parseSize64(s)
+	if err != nil || n > 1<<31 {
+		return 0, fmt.Errorf("bad size %q", s)
+	}
+	return int(n), nil
+}
+
+// parseSize64 reads 64K, 4M, 16G, 2T (units of 1,024; a trailing B or iB is
+// allowed).
+func parseSize64(s string) (int64, error) {
 	t := strings.ToUpper(strings.TrimSpace(s))
 	t = strings.TrimSuffix(strings.TrimSuffix(t, "IB"), "B")
-	mult := 1
-	switch {
-	case strings.HasSuffix(t, "K"):
-		mult, t = 1<<10, strings.TrimSuffix(t, "K")
-	case strings.HasSuffix(t, "M"):
-		mult, t = 1<<20, strings.TrimSuffix(t, "M")
+	mult := int64(1)
+	for _, u := range []struct {
+		suffix string
+		mult   int64
+	}{{"K", 1 << 10}, {"M", 1 << 20}, {"G", 1 << 30}, {"T", 1 << 40}} {
+		if strings.HasSuffix(t, u.suffix) {
+			mult, t = u.mult, strings.TrimSuffix(t, u.suffix)
+			break
+		}
 	}
-	n, err := strconv.Atoi(t)
-	if err != nil || n <= 0 {
+	n, err := strconv.ParseInt(t, 10, 64)
+	if err != nil || n <= 0 || n > (1<<62)/mult {
 		return 0, fmt.Errorf("bad size %q", s)
 	}
 	return n * mult, nil
@@ -169,6 +182,10 @@ func run(args []string) (code int) {
 	surveyFlag := fs.Bool("survey", false, "")
 	mtimeProbe := fs.Bool("mtime-probe", false, "")
 	layoutFlag := fs.String("layout", "", "")
+	bufferFlag := fs.String("buffer", "", "")
+	scratchFlag := fs.String("scratch", "", "")
+	mediumSrc := fs.String("medium-src", "", "")
+	mediumDst := fs.String("medium-dst", "", "")
 	var help bool
 	showVersion := fs.Bool("version", false, "")
 	fs.BoolVar(&help, "help", false, "")
@@ -248,6 +265,22 @@ func run(args []string) (code int) {
 		}
 		chunk = n
 	}
+	for _, m := range []struct{ flag, v string }{{"--medium-src", *mediumSrc}, {"--medium-dst", *mediumDst}} {
+		if m.v != "" && m.v != "ssd" && m.v != "hdd" {
+			return bad("%s must be ssd or hdd", m.flag)
+		}
+	}
+	var buffer int64
+	if *bufferFlag != "" {
+		if buffer, err = parseSize64(*bufferFlag); err != nil || buffer < 1<<20 {
+			return bad("--buffer must be at least 1M, as 512M or 16G")
+		}
+	}
+	if *scratchFlag != "" {
+		if fi, err := os.Stat(*scratchFlag); err != nil || !fi.IsDir() {
+			return bad("--scratch must be a folder")
+		}
+	}
 	var dev *sim.Device
 	switch *simulate {
 	case "":
@@ -264,6 +297,12 @@ func run(args []string) (code int) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "qclone: %v\n\n%s", err, usage)
 		return 2
+	}
+	layout := plan.DefaultLayout(plan.FSType(plan.Existing(p.Dst)))
+	if *layoutFlag != "" {
+		if layout, err = plan.ParseLayout(*layoutFlag); err != nil {
+			return bad("%v", err)
+		}
 	}
 	if *errPath == "" {
 		*errPath = copier.DefaultErrorPath(started)
@@ -324,6 +363,11 @@ func run(args []string) (code int) {
 		Signer:       signer,
 		Mismatches:   mismatchLog,
 		Verify:       *verify,
+		Layout:       layout,
+		Buffer:       buffer,
+		Scratch:      *scratchFlag,
+		SrcMedium:    *mediumSrc,
+		DstMedium:    *mediumDst,
 	})
 	hist := ui.NewHistory(eng.Snapshot().Start)
 	var tui *ui.TUI

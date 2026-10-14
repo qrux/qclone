@@ -2,6 +2,8 @@ package plan
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
@@ -145,3 +147,18 @@ func lessFinder(a, b string) bool {
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// Existing is path, or the nearest folder above it that exists: where a
+// destination not made yet will be.
+func Existing(path string) string {
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return path
+		}
+		path = parent
+	}
+}

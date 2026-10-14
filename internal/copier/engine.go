@@ -76,6 +76,10 @@ type Options struct {
 	Mismatches *ErrorLog     // where source files that don't match their own records are listed
 	Verify     bool          // read each file back from the destination and hash that (--verify)
 	StallLine  time.Duration // a read this slow puts its disk in the problem state (0: 500 ms)
+
+	SrcMedium, DstMedium string // "ssd" or "hdd" to override what the disk says (--medium-src, --medium-dst)
+	Buffer               int64  // RAM for the reorder buffer (0: the smaller of free and half of available)
+	Scratch              string // a folder on a spare SSD for what the buffer can't hold in RAM
 }
 
 // hashWindow is how many found files hash order chooses among.
@@ -180,6 +184,18 @@ type Snapshot struct {
 	ReadBack, Verified                      int64  // files hashed by reading the part back, and read back for --verify
 	SrcRecords, SrcHad, SrcHeld, SrcRefused int64  // source records written, already there, held back, refused
 	SrcProblem, DstProblem                  string // why each disk is in the problem state ("" when it isn't)
+
+	// v6: profiles and the ordered writer.
+	SrcProfile, DstProfile       string // "ssd" or "hdd"
+	SrcProfileHow, DstProfileHow string // "from the disk", "set", or "not known"
+	Ordered                      bool   // a spinning destination: one writer, in layout order
+	Layout                       string
+	BufferHeld, BufferPeak       int64 // bytes read ahead and waiting for the writer, now and at most
+	BufferRAM                    int64 // the RAM budget
+	ScratchHeld, ScratchCap      int64
+	Batches                      int64
+	FlushTime                    time.Duration
+	WriterWaiting                bool // the writer is waiting for the readers
 }
 
 type file struct {
@@ -216,6 +232,12 @@ type file struct {
 	hash     *fileHash
 	dir      *dirState // its destination directory
 	mismatch bool      // what was read doesn't match srcRec
+
+	// The ordered writer's (ordered.go).
+	rec        *revfs.Record // hashed, waiting for its batch
+	signed     chan struct{} // closed once rec is signed (or signing failed)
+	partTagged bool          // its part wears the yellow tag
+	mapped     bool          // a .map was saved for it this run
 
 	// Rescue (rescue.go). base is the part's name without ".part" when it can
 	// be resumed: the plain claim, not a numbered one.
@@ -375,6 +397,9 @@ type Engine struct {
 	dirByDst                                map[string]*dirState
 	walkOver                                bool // e.dirMu
 	ordered                                 *orderedWriter
+	dstHDD                                  bool
+	srcHow, dstHow                          string
+	startErr                                error                 // why Run can't start (the scratch disk)
 	srcResBy                                map[int]time.Duration // e.mu
 
 	readFault func(show string, off int64, n int) error // tests only
@@ -444,16 +469,17 @@ func New(p *plan.Plan, opt Options) *Engine {
 	default:
 		e.setQueue(defaultQueue, "default") // until measured
 	}
-	window := 1
-	if opt.Order == plan.OrderHash {
-		window = hashWindow
-	}
-	e.q.init(window)
 	if p.Overlap {
 		e.seen = map[string]struct{}{}
 	}
 	e.scanning.Store(true)
 	e.openDevices()
+	e.setProfiles()
+	window := 1
+	if opt.Order == plan.OrderHash && e.ordered == nil {
+		window = hashWindow
+	}
+	e.q.init(window)
 	switch {
 	case opt.Chunk > 0:
 		e.chunk.Store(int64(opt.Chunk))
@@ -619,6 +645,17 @@ func (e *Engine) Run(ctx context.Context) error {
 		defer close(e.scanEnd)
 		e.scan(ctx)
 	}()
+	if e.startErr != nil {
+		return e.startErr
+	}
+	var writerDone chan struct{}
+	if w := e.ordered; w != nil {
+		writerDone = make(chan struct{})
+		go func() {
+			defer close(writerDone)
+			w.run(ctx, e.scanEnd)
+		}()
+	}
 	go e.dispatch(ctx)
 	for i := range e.workers {
 		wg.Add(1)
@@ -649,6 +686,13 @@ func (e *Engine) Run(ctx context.Context) error {
 	}()
 	wg.Wait()
 	<-e.scanEnd // nothing may log after Run returns
+	if w := e.ordered; w != nil {
+		w.close()
+		<-writerDone
+		if w.scratch != nil {
+			w.scratch.close()
+		}
+	}
 	close(stop)
 	<-ctlDone
 	<-flushDone
@@ -949,6 +993,9 @@ func (e *Engine) startFile(f *file) []*region {
 	f.regions = rs
 	e.active[f] = struct{}{}
 	e.mu.Unlock()
+	if w := e.ordered; w != nil {
+		w.enqueue(f)
+	}
 	return rs
 }
 
@@ -1088,6 +1135,18 @@ func (e *Engine) pick(open *[]*region, walkDone *bool) (job, bool) {
 	}
 	if e.opt.NoLanes {
 		return e.pickInOrder(open, walkDone)
+	}
+	if w := e.ordered; w != nil {
+		// Destination order wins: the writer's next bytes go ahead of every
+		// lane, and the rest is read ahead only while the buffer has room.
+		c := e.chunk.Load()
+		room := w.room((inFly+inSlow+inTry+inProbe)*c, c)
+		if h := w.headRegion(c, room); h != nil {
+			return e.take(open, h, laneOf(h)), true
+		}
+		if !room {
+			return job{}, false
+		}
 	}
 	r, keep := e.slowLane.Load(), reserve(q)
 	fresh := e.choose(*open, freshRegion)
@@ -1572,35 +1631,73 @@ func (e *Engine) open(f *file) error {
 			f.openErr = err
 			return
 		}
-		// Read and write: a part may be read back to finish its hashes.
-		var df *os.File
-		if f.resuming {
-			df, err = os.OpenFile(f.tmp, os.O_RDWR, 0)
-		} else {
-			df, err = os.OpenFile(f.tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
-			if errors.Is(err, fs.ErrExist) {
-				// Not in use this run (the claim says so): qclone's own leftover.
-				os.Remove(f.tmp)
-				df, err = os.OpenFile(f.tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
-			}
-		}
-		if err == nil {
-			e.tagAdd(f.tmp)
-		}
-		if err != nil {
-			sf.Close()
-			f.openErr = err
-			return
-		}
 		if !e.opt.Cached {
 			noCache(sf)
-			noCache(df)
+		}
+		var df *os.File
+		if e.ordered == nil { // the ordered writer opens parts itself, in S order
+			if df, err = e.openPartFile(f); err != nil {
+				sf.Close()
+				f.openErr = err
+				return
+			}
+			e.tagAdd(f.tmp)
+			if !e.opt.Cached {
+				noCache(df)
+			}
 		}
 		f.ioMu.Lock()
 		f.sf, f.df = sf, df
 		f.ioMu.Unlock()
 	})
 	return f.openErr
+}
+
+// openPartFile opens f's part, read and write (it may be read back to finish
+// its hashes): the one an earlier run left, when resuming, or a new one.
+func (e *Engine) openPartFile(f *file) (*os.File, error) {
+	if f.resuming {
+		return os.OpenFile(f.tmp, os.O_RDWR, 0)
+	}
+	df, err := os.OpenFile(f.tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		// Not in use this run (the claim says so): qclone's own leftover.
+		os.Remove(f.tmp)
+		df, err = os.OpenFile(f.tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	}
+	return df, err
+}
+
+// store puts a chunk that was read where it goes: at its offset in the part
+// (a solid-state destination), or in the ordered writer's buffer.
+func (e *Engine) store(f *file, off int64, b []byte) error {
+	if w := e.ordered; w != nil {
+		if err := w.put(f, off, b); err != nil {
+			f.fail("buffer", err)
+			return err
+		}
+		return nil
+	}
+	if _, err := f.df.WriteAt(b, off); err != nil {
+		e.writeFailed(f, err)
+		return err
+	}
+	e.feed(f, off, b)
+	e.addDone(f, off, int64(len(b)))
+	e.counted(f, len(b))
+	return nil
+}
+
+// laneOf is the lane a read of r counts in when it goes out ahead of the
+// lanes (the ordered writer's next region).
+func laneOf(r *region) int {
+	switch {
+	case freshRegion(r):
+		return laneFly
+	case slowRegion(r):
+		return laneSlow
+	}
+	return laneTry
 }
 
 // copyChunk copies one chunk for worker id. clean is false when it ran into
@@ -1655,18 +1752,12 @@ func (e *Engine) copyChunk(ctx context.Context, j job, buf *[]byte, id int) (n i
 	}
 	if err != nil {
 		e.srcTrouble("a read failed")
-		good := e.salvage(f, func() bool { return ctx.Err() != nil }, b, j.off)
-		e.counted(f, good)
-		return good, false
+		return e.salvage(f, func() bool { return ctx.Err() != nil }, b, j.off), false
 	}
 	e.endRead(id, time.Since(e.start))
-	if _, err := f.df.WriteAt(b, j.off); err != nil {
-		e.writeFailed(f, err)
+	if e.store(f, j.off, b) != nil {
 		return 0, true
 	}
-	e.feed(f, j.off, b)
-	e.addDone(f, j.off, int64(n))
-	e.counted(f, n)
 	return n, true
 }
 
@@ -1724,6 +1815,16 @@ func (e *Engine) release(f *file) {
 }
 
 func (e *Engine) finish(f *file) {
+	if w := e.ordered; w != nil {
+		w.readerDone(f) // the writer finishes it, in S order
+		return
+	}
+	e.settle(f)
+}
+
+// settle finishes a file: installs it, keeps its part for a rerun, or
+// discards it, and keeps the books.
+func (e *Engine) settle(f *file) {
 	defer func() {
 		e.mu.Lock()
 		delete(e.active, f)
@@ -1734,6 +1835,7 @@ func (e *Engine) finish(f *file) {
 	f.closed = true
 	if f.sf != nil {
 		f.sf.Close()
+		f.sf = nil
 	}
 	f.rangeMu.Lock()
 	bad := f.badSet.clone()
@@ -1745,6 +1847,9 @@ func (e *Engine) finish(f *file) {
 	kept := false
 	var rec *revfs.Record
 	switch {
+	case !failed && canceled && f.df == nil && f.resuming:
+		// Stopped before the writer reached it: an earlier run's part and
+		// map stay as they were.
 	case failed || f.df == nil:
 		e.discard(f)
 	case canceled || (len(bad) > 0 && !rescue):
@@ -2084,6 +2189,18 @@ func (e *Engine) Snapshot() Snapshot {
 	}
 	if e.opt.Mismatches != nil {
 		s.MismatchFile = e.opt.Mismatches.Path()
+	}
+	s.SrcProfile, s.DstProfile = profileName(e.srcHDD), profileName(e.dstHDD)
+	s.SrcProfileHow, s.DstProfileHow = e.srcHow, e.dstHow
+	if w := e.ordered; w != nil {
+		s.Ordered = true
+		s.Layout = e.opt.Layout.String()
+		s.BufferHeld, s.BufferPeak, s.BufferRAM = w.heldNow.Load(), w.heldPeak.Load(), w.ram
+		s.ScratchHeld = w.scratchNow.Load()
+		if w.scratch != nil {
+			s.ScratchCap = w.scratch.cap
+		}
+		s.Batches, s.FlushTime, s.WriterWaiting = w.batches.Load(), time.Duration(w.flushTime.Load()), w.waiting.Load()
 	}
 	if e.sweepFrom.Load() != 0 {
 		s.Sweep = int(e.sweeps.Load()) + 1
