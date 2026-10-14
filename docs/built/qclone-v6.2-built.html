@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qclone v6.2 as built</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#5f6368; --bg:#ffffff; --code:#f4f4f6; --rule:#d9d9de; --accent:#0a5bd3; --warn:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e8e8ea; --muted:#a1a1a8; --bg:#161618; --code:#232327; --rule:#38383d; --accent:#6aa5ff; --warn:#ff8a80; } }
+  body { font: 16px/1.55 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--fg); background: var(--bg); max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.8rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.3rem; margin-top: 2.2rem; border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
+  h3 { font-size: 1.05rem; margin-top: 1.4rem; }
+  .meta { color: var(--muted); margin-top: 0; }
+  code, pre { font: 14px/1.45 ui-monospace, Menlo, monospace; background: var(--code); border-radius: 4px; }
+  code { padding: 0 .25em; }
+  pre { padding: .7rem .9rem; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: 15px; }
+  th, td { border: 1px solid var(--rule); padding: .35rem .5rem; text-align: left; vertical-align: top; }
+  th { background: var(--code); }
+  .note { border-left: 3px solid var(--accent); padding: .2rem .8rem; color: var(--muted); }
+  .warn { border-left: 3px solid var(--warn); padding: .2rem .8rem; }
+</style>
+</head>
+<body>
+
+<h1>qclone v6.2, as built</h1>
+<p class="meta">2026-10-14 &middot; repo <code>~/proj/qrux/qclone</code> (github.com/qrux/qclone) &middot; describes <code>main</code> as of the
+commit that adds this document &middot; not yet released (the Homebrew tap still serves 0.1.0) &middot; written by the Claude Code
+session that built it</p>
+
+<p class="note">Built from <a href="../spec/qclone-v6.2.html">qclone-v6.2.html</a>, which supersedes
+<a href="../spec/qclone-v6.1.html">qclone-v6.1.html</a> (the two differ only in 5.11.1, the xattr names and encoding, and the
+open questions that follow from it). Both are copied into <code>docs/spec/</code> from the project folder. Everything in
+<a href="qclone-v5-built.html">qclone-v5-built.html</a> still holds unless this document says otherwise. Code, on <code>main</code>:
+<code>11f13e1</code> (records, signing, xattrs, tags), <code>2cf256f</code> (extents, survey, layouts, mtime probe),
+<code>bca95e3</code> (the ordered writer, the buffer, profiles), <code>e18c4a2</code> (a spinning source: elevator, skip-ahead,
+phases, units, the simulated spinning disk), <code>e0a7c55</code> (display, Linux, flags, README), <code>4f3f8aa</code>
+(a spinning source's attributes read in the walk; installs beside the sweep).</p>
+
+<div class="note"><p><b>In short:</b> each disk now has a profile, <b>ssd</b> or <b>hdd</b>, from what it says (or
+<code>--medium-src</code>/<code>--medium-dst</code>). A spinning destination gets <b>one writer</b> that goes through the files in
+the <b>layout</b>'s order (finder or unix), each file in one run into space reserved for all of it, flushed in batches, with the
+readers running ahead into a <b>reorder buffer</b> (RAM, then a scratch SSD). A spinning source is <b>walked first</b>, then read
+in disk order by a <b>one-way elevator</b>, with <b>skip-ahead</b> past weak spots, then a <b>gentle return</b> and a
+<b>grind</b>. Every file copied gets a <b>hash record</b> in xattrs (salted SHA-256 and BLAKE3, size, time), <b>signed in the
+Secure Enclave</b>, on the copy and on the source; xattrs are now copied; anything unfinished wears Finder's <b>yellow tag</b>; a
+disk that shows a <b>problem</b> gets nothing written to it. All of it is tested on simulated disks. The three spec items marked
+<i>measure</i> need Q's hardware or Touch ID, and are make targets ready to run (section 7).</p></div>
+
+<h2>1. What was asked</h2>
+<p>"Implement qclone from specs 6.1 and 6.2." Since 6.2 supersedes 6.1, 6.2 was built. The spec's own build order (section 9) was
+followed: xattrs first, then the measurements' tools (survey, signing rate), then the destination side, then the spinning source
+side and Linux, with the simulated spinning disk built alongside the source side since nothing in 5.5 to 5.8 can be tested
+without it.</p>
+
+<h2>2. What was built</h2>
+<table>
+<tr><th>Piece</th><th>Where</th><th>What it does</th></tr>
+<tr><td>BLAKE3</td><td><code>internal/blake3</code></td><td>BLAKE3 from the reference implementation, in portable Go (qclone has no
+third-party modules; this keeps it that way). Checked against all 35 of the official test vectors.</td></tr>
+<tr><td>xattrs</td><td><code>internal/xattr</code></td><td>Get, set, list, remove, copy; macOS through cgo with
+<code>XATTR_NOFOLLOW</code>, Linux through the syscall package.</td></tr>
+<tr><td>The record</td><td><code>internal/revfs</code></td><td>5.11.1 exactly: <code>user.qrux.revfs.</code> + v, salt, sha256,
+blake3, keyid, sig, size, mtime; lowercase hex; v written last as the commit marker; staleness by size and time at the file
+system's resolution.</td></tr>
+<tr><td>Signing</td><td><code>internal/sign</code>, <code>cmd/qclone-sign/main.swift</code></td><td>A P-256 key made by the
+Secure Enclave, usable only after Touch ID; one Touch ID per run; ECDSA signatures as raw r&nbsp;||&nbsp;s. Through a small Swift
+helper (section 4.3).</td></tr>
+<tr><td>Finder tags</td><td><code>internal/tag</code></td><td>Reads and writes the <code>_kMDItemUserTags</code> binary property
+list; adds and removes only the yellow tag.</td></tr>
+<tr><td>Records in the copy</td><td><code>internal/copier/records.go</code></td><td>Hashes from the stream, records on both sides,
+the skip rule, the source integrity check and the mismatch file, <code>--verify</code>, xattr copying, directory tags, the
+problem state, profiles.</td></tr>
+<tr><td>Extents</td><td><code>internal/extent</code></td><td><code>F_LOG2PHYS_EXT</code> on macOS, <code>FIEMAP</code> on Linux.
+Metadata only.</td></tr>
+<tr><td>Survey</td><td><code>internal/survey</code>, <code>qclone --survey</code></td><td>5.2: extents per file, gaps in disk order,
+S against disk order. Shared with qfrag.</td></tr>
+<tr><td>Layouts</td><td><code>internal/plan/sort.go</code>, <code>finder_darwin.go</code></td><td>finder and unix (5.9); the
+default from the destination's file system.</td></tr>
+<tr><td>The ordered writer</td><td><code>internal/copier/ordered.go</code></td><td>5.8: one writer through S; preallocation;
+batched flushes; renames then attributes; maps folded into the batch; <code>--verify</code> one batch behind; where files
+landed.</td></tr>
+<tr><td>The buffer</td><td><code>ordered.go</code>, <code>scratch.go</code>, <code>internal/sysmem</code></td><td>5.4: RAM
+(default the smaller of free and half of available), then <code>--scratch</code>.</td></tr>
+<tr><td>A spinning source</td><td><code>internal/copier/sweep.go</code>, <code>spinner.go</code></td><td>5.3, 5.5 to 5.7: walk
+first, pieces at device offsets, the elevator, skip-ahead, the three phases, units for hdd&nbsp;&rarr;&nbsp;hdd, SMART and
+ERC.</td></tr>
+<tr><td>Simulated spinning disk</td><td><code>internal/sim/hdd.go</code></td><td>9.6: one actuator; a queue that serves the
+nearest read first (NCQ); seeks by distance, half a turn, reading through short gaps; weak stretches that stall everything and
+then fail or read; <code>--simulate spinning</code> and <code>weak</code>.</td></tr>
+<tr><td>Linux seams</td><td><code>devstat_linux.go</code>, <code>nocache_linux.go</code>, <code>disk_linux.go</code>, and the
+Linux files above</td><td>5.16: <code>/sys/block</code> counters, the rotational bit and <code>max_sectors_kb</code>;
+<code>FIEMAP</code>; <code>fallocate</code>; <code>syncfs</code>; <code>POSIX_FADV_RANDOM</code>.</td></tr>
+<tr><td>Display</td><td><code>internal/ui/v6.go</code></td><td>5.15: PHASE, BUFFER, SIGN, MISMATCH (red), PROBLEM; summary
+lines.</td></tr>
+<tr><td>Flags</td><td><code>cmd/qclone</code></td><td><code>--survey</code>, <code>--layout</code>, <code>--buffer</code>,
+<code>--scratch</code>, <code>--verify</code>, <code>--medium-src</code>, <code>--medium-dst</code>, <code>--no-sign</code>; also
+<code>--no-erc</code>, <code>--sign-bench N</code>, <code>--mtime-probe DIR</code> (section 5).</td></tr>
+<tr><td>Make targets</td><td><code>Makefile</code></td><td><code>survey</code>, <code>sign-bench</code>, <code>mtime-probe</code>,
+<code>demo-spinning</code>, <code>linux-check</code>; <code>build</code> and <code>install</code> also make
+<code>qclone-sign</code>.</td></tr>
+</table>
+
+<h2>3. How it works now</h2>
+
+<h3>3.1 Profiles and the four scenarios (5.1)</h3>
+<ul>
+<li>A disk is <b>hdd</b> when IOKit's Medium says Rotational (Linux: <code>queue/rotational</code> is 1), <b>ssd</b> when it says
+Solid State, and ssd when it says nothing (v5's behavior). A source is hdd if any of its disks is. The display's SOURCE and
+DEST lines say which (SSD or HDD), and <code>--medium-src</code>/<code>--medium-dst</code> override.</li>
+<li><b>ssd &rarr; ssd</b>: v5, plus the records, xattrs and tags. <b>ssd &rarr; hdd</b>: v5's readers (lanes, tries, probes)
+feed the ordered writer. <b>hdd &rarr; ssd</b>: the sweep, written straight into the parts wherever they are.
+<b>hdd &rarr; hdd</b>: the sweep, a unit at a time, into the buffer; the ordered writer.</li>
+</ul>
+
+<h3>3.2 The ordered writer (5.8, 5.9, 5.10.1)</h3>
+<ul>
+<li>Files join S as the readers start them, in the walk's order, which is the layout's (the walk sorts each folder by it, and
+the queue's window is 1). The writer waits for the walk to end, so every folder exists first (the skeleton).</li>
+<li>For the file it's on, the writer writes whatever comes next from the buffer, at the file's cursor; reads (and
+already-written ranges from an earlier run, and holes for unreadable or skipped ranges) move the cursor. The head file's next
+region goes out ahead of every lane, and within 4 chunks of the cursor, past the buffer's budget too, so the writer can't wait on
+a buffer full of later files. Further ahead, a read goes out only while held + in flight + one chunk fits the budget.</li>
+<li>Each new part is preallocated for the whole file (<code>F_PREALLOCATE</code>, contiguous where it can, else anywhere;
+Linux <code>fallocate</code> keeping the size).</li>
+<li>A batch ends at 256 MiB, 1,000 files or 2 seconds. Then: <code>fsync</code> of each file finished in it, one
+<code>F_FULLFSYNC</code> (Linux: <code>syncfs</code>), the maps of files still being written, then all the renames, then
+for each file its source's xattrs, its record (waiting for its signature, which was asked for when its data was complete), the
+mode and the times. Directory tags waiting for the batch go last.</li>
+<li>After each flush, every file's extents are checked: in one piece or not, and starting right where the file before ended or
+not (5.8.2, 5.9.8). The summary says how many landed each way.</li>
+</ul>
+
+<h3>3.3 Reading a spinning source (5.3, 5.5 to 5.7)</h3>
+<ul>
+<li>The walk runs to the end first, reading each file's record and, for files to copy, all their xattrs (kept in RAM, so
+installing never sends the head back to the catalog). Then every file to copy is prepared in S order (its part claimed, a
+resume map read) and its extents are looked up.</li>
+<li>What's left of each file (minus ranges a stopped run had skipped) is cut into pieces of at most 1 MiB, cut again at extent
+boundaries, each keyed by its device offset. Pieces of files the disk won't map go after all the rest.</li>
+<li>The elevator serves pieces upward; pieces that join behind the head wait for the next sweep, which starts back at the lowest.
+<code>sweepUp</code> in <code>sweep.go</code> is the one constant to flip. Three readers take pieces in turn.</li>
+<li>A read in flight past the stall line (500 ms), or a read that fails, sets off skip-ahead: the next stretch of the current
+sweep is marked skipped (its bytes recorded per file, in the part's map as <code>skip</code>), and the head jumps past it. The
+jump starts at 1 MiB, doubles each stall in a row, halves each clean read, and stops at 1 GiB. All reads in flight stall
+together behind a weak spot; only reads issued after the last jump can set off another.</li>
+<li>Files with skipped ranges keep their parts and maps. After the sweep (and the writer, for hdd&nbsp;&rarr;&nbsp;hdd):
+the <b>gentle return</b> reads each skipped range once, in disk order, one read at a time, with no bisection; then the
+<b>grind</b> gives what still fails v5's three tries and bisection to 4 KiB. These later phases write straight into the parts.
+Ctrl-C at any point leaves every such file a part with its map, and a rerun starts those ranges at the gentle return.</li>
+<li>hdd&nbsp;&rarr;&nbsp;hdd: S is cut into units by the decided rule: the largest subtree that fits the buffer, descending into
+a subtree's children, in order (its own files one by one, then its folders), until each fits. A file bigger than the buffer is
+its own unit and streams by offset. Units join the elevator in S order while what's buffered, waiting and in flight leaves
+room, so several small units are swept together.</li>
+<li>Before the first read: SMART attribute 197 (pending sectors) through <code>smartctl -A -j</code>; above zero is the problem
+state. Otherwise, unless <code>--no-erc</code>, <code>smartctl -l scterc,70,70</code>. The summary says what came of it. Never on a
+destination, never on a simulated disk.</li>
+</ul>
+
+<h3>3.4 Records, signing, tags (5.10 to 5.14)</h3>
+<ul>
+<li>Each file's hashes are fed by its data in file order. On an SSD destination reads finish out of order, so a chunk ahead of
+its turn is held (up to 64 MiB in all); past that, and for anything an earlier run wrote, the rest is read back from the part
+before it's installed. The ordered writer writes in order, so it feeds the hashes itself.</li>
+<li>A source file whose record is current lends its salt: what's read is then checked against it (5.14). A mismatch goes to
+<code>&lt;timestamp&gt;-qclone-mismatch.txt</code> beside the error file and the red MISMATCH line. If it also carries a
+signature for the same hashes that checks under this run's key, that signature is reused: no enclave work.</li>
+<li>The destination gets the record before its rename (SSD) or in the batch's attribute pass (HDD); the source gets the same
+record after, unless it's in the problem state, or already has exactly that record, or changed since. With a spinning source,
+the source's records wait for the end of the run (5.3.2). A source that refuses (read-only) is a note in the error file, not an
+error, and a count in the summary.</li>
+<li>The skip rule (5.12): size and time as in v5; then, if both sides carry current records with the same salt, the hashes must
+match too.</li>
+<li>Yellow tags: a folder from when it first has something to copy until everything in it is done (only counted done once the
+walk has ended); a part from when it's made (on a spinning destination, from when it outlives a batch); a file installed with
+zeros by <code>--rescue</code> keeps it, and so do its folders. Other tags are left alone, and an item whose source was yellow
+stays yellow.</li>
+</ul>
+
+<h3>3.5 The problem state (6.1)</h3>
+<p>A disk enters it, for the rest of the run, on: a read error; its own error or retry counters moving (devstat, polled every
+second); a read past the stall line (any source, 500 ms); skip-ahead; SMART pending sectors (spinning sources); or
+<code>--rescue</code> (the source). In it, qclone writes nothing to it: no records, no tags, no ERC. A destination that enters it
+(a write the disk failed with EIO, ENXIO or ENODEV; a failed flush; its counters moving) stops the run, logged as the reason,
+and the PROBLEM line and summary say so.</p>
+
+<h2>4. How the design got here (for whoever builds on this)</h2>
+<h3>4.1 The writer's head priority</h3>
+<p>The first build let the writer's next region skip the budget for the first 8 files in S; a test with a 512 KiB buffer saw
+12 MB held. Then for just the file it was on: still 3.3 MB, because the writer hadn't started (it waits for the walk) while
+head priority read that whole file into the buffer. Then, with the writer started: one slow chunk at the cursor let the other
+head reads stream past it. As built, head priority starts with the writer, and skips the budget only within 4 chunks of the
+cursor.</p>
+<h3>4.2 The simulated disk's queue</h3>
+<p>The first simulated disk served queued reads in the order Go's mutex woke them; the head then crossed the 8 GiB disk up to
+1.2 times. A drive's command queue reorders by head position, so the simulator now serves the queued read nearest the head
+(either way). Some extra travel remains: one of the three readers can take its piece and reach the drive after a later one.
+A real drive sees the same jitter; the test allows 1.5 crossings.</p>
+<h3>4.3 Why a Swift helper</h3>
+<p>A Secure Enclave key that outlives the process needs the data-protection keychain, which needs an application-identifier
+entitlement, which a command-line tool without a provisioning profile can't have. CryptoKit's
+<code>SecureEnclave.P256.Signing.PrivateKey</code> instead hands back the enclave's own wrapped form of the key, which can be
+kept in a file and is useless off this Mac. CryptoKit is Swift only, so <code>qclone-sign</code> is a 135-line Swift program
+qclone runs once per run, talking hex over a pipe. It takes Touch ID once by evaluating an <code>LAContext</code> for the key's
+access control and handing that context to the key. A software mode (<code>QCLONE_SIGN_SOFTWARE=1</code>) lets the tests run the
+same program, protocol and formats without the enclave.</p>
+<h3>4.4 BLAKE3's speed</h3>
+<p>The first BLAKE3 ran at 316 MB/s (rounds through a schedule table). Written out round by round with the state in locals:
+715 MB/s on an M2 Max. Go's SHA-256 there runs at 2,717 MB/s (it uses the CPU's SHA instructions). So, contrary to 5.11.12,
+<b>BLAKE3 is the slowest step here, not SHA-256</b>: about 1.8 ms per MB per stream for both together, roughly half a core at
+250 MB/s from a spinning disk, and about 3.6 cores at 2 GB/s. qclone hashes each file on its own goroutine, so many files
+spread across cores; one big file at SSD speed would be held to about 550 MB/s.</p>
+<h3>4.5 Smaller things found by the tests</h3>
+<ul>
+<li>Attributes have to go on before the part gets its mode: a read-only source made a read-only part, and its xattrs then
+failed.</li>
+<li>A resumed file whose only remaining bytes were unreadable never had its part opened by the writer, so settling it discarded
+the earlier run's part. The writer now opens it first.</li>
+<li>Settling a file with skipped ranges closes its descriptors; reviving it for the gentle return must clear them, or the writes
+go to a closed file.</li>
+</ul>
+
+<h2>5. Choices the spec left open, and how they were settled</h2>
+<table>
+<tr><th>Open question (spec 10)</th><th>As built</th></tr>
+<tr><td>1, 2. The RAID enclosure; which drives</td><td>Nothing assumed. The display shows what each disk says; if the
+enclosure presents the wrong medium, <code>--medium-src</code>/<code>--medium-dst</code>. <code>make survey</code> will show
+whether the LBAs it reports make sense (section 7).</td></tr>
+<tr><td>3. The sliding window over S</td><td>Not built; the subtree rule is (decided). Small units join the elevator together
+while they fit, which recovers much of the window's benefit.</td></tr>
+<tr><td>4. Spin or seek per gap</td><td>Not built: the elevator issues the next piece, and the drive does what it does with
+the gap. No gap fill (5.4.7).</td></tr>
+<tr><td>5. Chunk on a spinning source; the OS cache</td><td>1 MiB pieces, 3 in flight; the cache stays off
+(<code>F_NOCACHE</code>), so the rate shown is the disk's.</td></tr>
+<tr><td>6. The stall line</td><td>500 ms (<code>defaultStallLine</code>; <code>Options.StallLine</code>).</td></tr>
+<tr><td>7. Who sets ERC</td><td>qclone, when <code>smartctl</code> is on PATH or in Homebrew's sbin, before reading a spinning
+source not in the problem state; <code>--no-erc</code> to skip. Reported in the summary.</td></tr>
+<tr><td>8. Batch size</td><td>256 MiB, 1,000 files or 2 seconds.</td></tr>
+<tr><td>9. RAM default on Linux</td><td>The smaller of MemFree and half of MemAvailable.</td></tr>
+<tr><td>10. The yellow tag on Linux</td><td>Nothing. (Linux won't take <code>com.apple.</code> names from an ordinary user, and
+only <code>user.</code> source attributes are copied there.)</td></tr>
+<tr><td>11. HFS+ dropping or rounding</td><td>Until measured, a record counts as current when the file's time equals the stored
+time with the fraction dropped <i>or</i> rounded, on a file system that keeps whole seconds. <code>make mtime-probe</code>
+measures it.</td></tr>
+<tr><td>12. The signature's form</td><td>Raw r&nbsp;||&nbsp;s, 64 bytes, 128 hex characters. What's signed: the 64 bytes
+sha256&nbsp;||&nbsp;blake3, through ECDSA P-256 with SHA-256 (CryptoKit's <code>signature(for:)</code>).</td></tr>
+<tr><td>13. One signature over both hashes</td><td>As proposed.</td></tr>
+<tr><td>14. A key on Linux</td><td>None: records there are unsigned (keyid and sig left out).</td></tr>
+<tr><td>15. A verify mismatch</td><td>A failed write: the file isn't installed, its part is removed, and the error file says so;
+a rerun copies it again.</td></tr>
+<tr><td>16. A source that doesn't match its record</td><td>Copied as read (its destination record certifies what was read); listed
+in the mismatch file and the red line; the source's own record is left as it was, as evidence. The source isn't put in the
+problem state.</td></tr>
+<tr><td>17. The problem state's triggers</td><td>Claude's list, as in 3.5. The stall line applies to any source, so a degraded
+SSD of v5's kind enters the problem state quickly and gets no records. SMART is only checked on spinning sources.</td></tr>
+<tr><td>18. The display's wording</td><td>As in 5.15's figure, adjusted (see <code>TestV6LinesShown</code>).</td></tr>
+<tr><td>19. Flag names; <code>--no-sign</code></td><td>The spec's names, and <code>--no-sign</code> built (the demos use it).
+Also <code>--no-erc</code>, and two tools for the measurements: <code>--sign-bench N</code> and <code>--mtime-probe DIR</code>.</td></tr>
+<tr><td>20. Where specs and as-builts live</td><td>The specs are copied, byte for byte, into the repo's <code>docs/spec/</code>, as
+PROJ_META says the tracked <code>docs/</code> should hold; this as-built is in <code>docs/built/</code>.</td></tr>
+</table>
+<p>Other choices the spec left to the build:</p>
+<ul>
+<li>Key-id: SHA-256 of the public key in X9.63 form (04&nbsp;||&nbsp;X&nbsp;||&nbsp;Y). The wrapped key is kept in
+<code>~/Library/Application Support/qclone/signing-key</code>, made on the first signing run.</li>
+<li>When both sides carry records with <i>different</i> salts (each hashed on its own, say by qfrag), they can't be compared
+without reading data, so size and time decide.</li>
+<li>Without a signing key the run refuses to start on macOS (<code>qclone-sign</code> missing, or Touch ID declined), and says
+to use <code>--no-sign</code>; it doesn't quietly copy unsigned. A signature that fails mid-run leaves that record unsigned, logs
+the first failure, and counts the rest.</li>
+<li>The source's xattrs are copied to the destination, all but the record's own, setting only those that differ; extra
+attributes on the destination are left. On Linux only <code>user.</code> names are copied.</li>
+<li>A spinning source's xattrs over 1 MiB for one file (big resource forks) aren't kept from the walk; that file's are read
+again when it's installed.</li>
+<li>With a spinning source and an SSD destination, files are installed beside the sweep, 32 at a time, so a signature or a
+read-back never holds up one of its three readers.</li>
+</ul>
+
+<h2>6. Where the build departs from the spec</h2>
+<ul>
+<li><b>Layout on an SSD destination.</b> 5.1.3 says ssd&nbsp;&rarr;&nbsp;ssd gets "hashes, layout and the yellow tag"; 5.9.9 says
+<code>--order</code> still sets the order for an SSD destination and the layout decides only for an HDD destination. Built as
+5.9.9: <code>--layout</code> applies to spinning destinations.</li>
+<li><b>Skeleton first.</b> 5.10.1 says every directory is made before any file data is written. That holds wherever the writes
+wait for the walk anyway: a spinning destination (the writer waits) and a spinning source (the walk finishes first). For
+ssd&nbsp;&rarr;&nbsp;ssd, 5.1.3's list doesn't include it and 5.3.2 keeps v5's copying while walking for an SSD source, so
+there each directory is still made before its own files, as in v5, but not before all data.</li>
+<li><b>hdd&nbsp;&rarr;&nbsp;hdd writes as files complete.</b> 5.4.4: read a unit into the buffer; "when it's complete, write it
+to the destination in S order." The writer takes each file as soon as it and every file before it in S are complete, without
+waiting for the rest of its unit. The reader's order is unchanged and the two are on different disks, so this only overlaps
+them.</li>
+<li><b>Part tags on a spinning destination.</b> 5.10.2 tags each file from the moment its part appears; 5.8.6 keeps
+metadata out of the middle of a batch. A part tagged mid-batch would be a metadata write mid-batch, and a part finished within
+its batch is hidden and gone before Finder could show it. So a part there is tagged only when it outlives a batch's end.</li>
+<li><b>Metadata stays in RAM</b> (5.3.1: "spilling to the scratch SSD if needed"). The plan, extents and kept xattrs are in RAM
+only; the spec's own estimate is a few hundred MB for a million files.</li>
+<li><b>Hashes from the stream, mostly.</b> 5.11.8 hashes from the stream. Where reads finish too far out of order (more than 64
+MiB held), and for what an earlier run wrote, the rest is read back from the part, so those hashes certify the disk's bytes
+rather than the stream's. A resumed file is hashed by reading back all of its part.</li>
+</ul>
+
+<h2>7. What was verified, and how</h2>
+<ul>
+<li><code>make test</code>: <code>go vet</code>, then 130 tests with the race detector, all passing (v5's as-built counted 86).
+The full suite was also run twice more with <code>-race</code> to look for flakiness; the one flaky bound found (head travel,
+4.2) was fixed.</li>
+<li><code>make linux-check</code>: vet and compile qclone and every test package for linux/amd64 and linux/arm64. The tests
+were <b>not run</b> on Linux.</li>
+<li>New tests, by area:
+<ul>
+<li>BLAKE3: the 35 official vectors; any split of writes gives the same hash.</li>
+<li>Records: format field by field; v as the commit marker (no v, an unknown v, a damaged or uppercase field: no record);
+staleness, including HFS+ dropping and rounding; records on both sides with signatures that verify; a rerun writes nothing; a
+recopy reuses salt and signature; the skip rule copies a file whose hashes differ under the same size and time; a source that
+changed under its record is copied as read and listed, its record untouched; <code>--verify</code>; no records on a source
+with a problem; a read-only source is a skip.</li>
+<li>Signing: the Swift helper, built by the test and run in software mode, makes signatures Go verifies.</li>
+<li>Tags: round trips with macOS's own <code>plutil</code> both ways; other tags kept; damaged tags left alone; folders yellow
+until done, through a failure, a <code>--rescue</code> and the rerun that fixes it.</li>
+<li>Layouts: the spec's example for unix, Finder's order (<code>IMG_2</code> before <code>IMG_10</code>) through
+CoreFoundation.</li>
+<li>The ordered writer: both layouts' orders exactly; the head never goes back; nothing written before the skeleton; a 512 KiB
+buffer holds (peak within budget + 8 chunks); scratch used and cleaned up; batches of at most 1,000; <code>--verify</code>;
+unreadable sectors with and without <code>--rescue</code>; stop and resume.</li>
+<li>The sweep, on the simulated spinning disk: the elevator's order, joining, sweeps and skips; unit planning; reading in disk
+order moved the head about <b>8.5 GB against 111 GB</b> reading the same files in S order; skip-ahead, the gentle return getting
+back a flaky spot, the grind narrowing a dead 8 KiB stretch to the three 4 KiB sectors it touches; skipped ranges surviving a
+stop; hdd&nbsp;&rarr;&nbsp;hdd in layout order within budget; xattrs and a source's own yellow tag arriving through the walk's
+copy.</li>
+<li>Display: every new line at every width from 20 to 139, ASCII only; summary and status lines.</li>
+</ul></li>
+<li>A real run of the new path (<code>make demo-spinning</code>'s command, by hand, plain output): 972 MB in 362 files from the
+simulated weak spinning disk to a destination treated as spinning, in 1:38. 20 ranges skipped (19.4 MB); the gentle return got
+back 18.3 MB, the grind 983 kB; 64 KiB never read (one stretch set to fail forever), so one file stays a part; 6 batches; the
+whole tree was one unit (the RAM budget was about 19 GB), so the buffer peaked at 932 MB and the progress bar sat near 0%
+until the sweep ended. The source went into the problem state at the first stall and got no records, as it should.</li>
+<li>On APFS (the tests' temporary folder), the landing check found <b>0 of 5</b> files right after the one before. APFS doesn't
+place consecutive new files together; the finder layout's payoff needs a destination that does (HFS+ mostly does).</li>
+<li><code>--survey</code> on the repo's own <code>internal/</code> folder (APFS, internal SSD): 73 files, 72 in one extent.</li>
+<li><code>--mtime-probe</code> on APFS: keeps nanoseconds, as expected.</li>
+</ul>
+
+<h3>Not verified: the measurements, which need Q</h3>
+<div class="warn"><p>These are the spec's <i>measure</i> items (9.2, 9.3, 5.11.1 item 35) and the first real run. Each is a
+make target; the logs land in <code>_logs</code> as usual.</p>
+<ul>
+<li><b>The survey</b> on one of the spinning disks (read-only): <code>make survey VOL=/path/to/a/folder/on/it</code>. Decides
+whether the elevator is solving a real problem there (5.2.4), and whether the RAID enclosure's LBAs look like a disk's.</li>
+<li><b>The Secure Enclave's signing rate</b>: <code>make sign-bench</code> (one Touch ID; the first run makes the key). Decides
+per-file signing (built) against per-batch Merkle signing (not built). It also shows whether one Touch ID really covers the
+run: if it prompts per signature, the <code>LAContext</code> reuse in 4.3 doesn't work as built.</li>
+<li><b>HFS+ and a time's fraction</b>: <code>make mtime-probe DIR=/path/to/a/folder/on/the/HFS+/disk</code>.</li>
+<li><b>Touch ID, the key and its file</b> have never run: the tests use the software mode.</li>
+<li><b>The first ssd&nbsp;&rarr;&nbsp;hdd run</b>: check the DEST line says HDD; the summary's landing line says whether HFS+
+put the files one after another.</li>
+</ul></div>
+
+<h2>8. Open issues and next steps</h2>
+<ul>
+<li><b>Release.</b> The Homebrew formula builds only the Go program; it needs to build <code>qclone-sign</code> with
+<code>swiftc</code> too, or a brew-installed qclone can only run with <code>--no-sign</code>.</li>
+<li><b>Linux</b> has never run: the tests need a Linux machine. Its disk profile is the driver's rotational bit, which USB
+bridges and some RAID controllers get wrong.</li>
+<li><b>Per-batch signing</b> (a Merkle root per batch) isn't built; it's the fallback if <code>make sign-bench</code> shows the
+enclave too slow for folders of small files.</li>
+<li><b>Resumed files</b> are hashed by reading back all of their part, which on a spinning destination is a second read of
+everything an earlier run wrote.</li>
+<li><b>hdd&nbsp;&rarr;&nbsp;hdd progress</b> is counted as bytes written, so with a big buffer the bar sits still while the sweep
+fills it; the BUFFER line (and the status line's "read ahead") show the reading.</li>
+<li>Not built, as above: the sliding window, spin-or-seek and gap fill, metadata spilling to scratch, a command to check a
+record by hand ("verify anywhere" is possible with the public key, but there's no tool for it yet), and qfrag (its own spec;
+<code>internal/extent</code>, <code>survey</code>, <code>revfs</code> and <code>blake3</code> are ready for it).</li>
+<li>From v5, still open: the first v5 run's measured split on the real drive (v5 as-built 9.1).</li>
+</ul>
+
+<h2>9. Assets</h2>
+<ul>
+<li><code>docs/spec/qclone-v6.1.html</code>, <code>docs/spec/qclone-v6.2.html</code>: the specs, copied from the project
+folder.</li>
+<li><code>docs/built/qclone-v5-built.html</code>: the previous revision's as-built.</li>
+</ul>
+
+</body>
+</html>

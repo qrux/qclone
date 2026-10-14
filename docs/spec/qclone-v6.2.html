@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qclone v6 Spec</title>
+<style>
+:root{
+  --bg:#fbfaf7; --surface:#ffffff; --ink:#1d1d1b; --muted:#5f5e5a; --rule:#dedbd2;
+  --accent:#1f5fa8; --accent-soft:#e3ecf7;
+  --ok:#2d7a3e; --ok-soft:#e2f1e5;
+  --warn:#9a6400; --warn-soft:#f7ecd7;
+  --bad:#b3261e; --bad-soft:#f8e1df;
+  --code-bg:#f2f0ea;
+  --fig-box:#ffffff; --fig-stroke:#8d8a80; --fig-text:#1d1d1b; --fig-muted:#6b6a64;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#16171a; --surface:#1d1f23; --ink:#e7e5df; --muted:#a3a19a; --rule:#33353b;
+    --accent:#7fb0ec; --accent-soft:#1f2c3d;
+    --ok:#7cc48b; --ok-soft:#1d3024;
+    --warn:#e0b25c; --warn-soft:#352a17;
+    --bad:#f08a80; --bad-soft:#3a1f1d;
+    --code-bg:#24262b;
+    --fig-box:#1d1f23; --fig-stroke:#6f6d67; --fig-text:#e7e5df; --fig-muted:#a3a19a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#16171a; --surface:#1d1f23; --ink:#e7e5df; --muted:#a3a19a; --rule:#33353b;
+  --accent:#7fb0ec; --accent-soft:#1f2c3d;
+  --ok:#7cc48b; --ok-soft:#1d3024;
+  --warn:#e0b25c; --warn-soft:#352a17;
+  --bad:#f08a80; --bad-soft:#3a1f1d;
+  --code-bg:#24262b;
+  --fig-box:#1d1f23; --fig-stroke:#6f6d67; --fig-text:#e7e5df; --fig-muted:#a3a19a;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 8px}
+h2{font-size:1.35rem;margin:48px 0 12px;padding-top:12px;border-top:1px solid var(--rule)}
+h3{font-size:1.08rem;margin:28px 0 8px}
+h4{font-size:1rem;margin:22px 0 6px}
+td .tablewrap{margin:8px 0}
+p,li{max-width:72ch}
+a{color:var(--accent)}
+code{font:0.9em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code-bg);padding:1px 5px;border-radius:4px}
+pre{font:0.88em/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code-bg);padding:12px 14px;border-radius:8px;overflow-x:auto}
+.status{color:var(--muted);font-size:0.95rem}
+.status div{margin:2px 0}
+ol li,ul li{margin:6px 0}
+.tag{display:inline-block;font-size:0.72rem;font-weight:600;letter-spacing:.02em;padding:1px 7px;border-radius:999px;margin-right:6px;vertical-align:1px;white-space:nowrap}
+.d{background:var(--ok-soft);color:var(--ok)}
+.c{background:var(--accent-soft);color:var(--accent)}
+.o{background:var(--warn-soft);color:var(--warn)}
+.m{background:var(--bad-soft);color:var(--bad)}
+blockquote{margin:8px 0;padding:4px 14px;border-left:3px solid var(--rule);color:var(--muted)}
+.legend{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:10px 14px;margin:16px 0}
+.legend p{margin:4px 0}
+.tablewrap{overflow-x:auto;margin:12px 0;border:1px solid var(--rule);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:0.93rem}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{background:var(--surface);font-weight:600}
+tr:last-child td{border-bottom:none}
+figure{margin:20px 0;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:12px}
+figure svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:0.9rem;margin-top:8px}
+svg .box{fill:var(--fig-box);stroke:var(--fig-stroke);stroke-width:1.2}
+svg .box-ok{fill:var(--ok-soft);stroke:var(--ok);stroke-width:1.2}
+svg .box-acc{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.2}
+svg .box-warn{fill:var(--warn-soft);stroke:var(--warn);stroke-width:1.2}
+svg .box-bad{fill:var(--bad-soft);stroke:var(--bad);stroke-width:1.2}
+svg .line{stroke:var(--fig-stroke);stroke-width:1.4;fill:none}
+svg .arrow{stroke:var(--fig-stroke);stroke-width:1.6;fill:none}
+svg .arrow-acc{stroke:var(--accent);stroke-width:1.8;fill:none}
+svg .arrow-warn{stroke:var(--warn);stroke-width:1.8;fill:none;stroke-dasharray:5 4}
+svg .head{fill:var(--fig-stroke)}
+svg .head-acc{fill:var(--accent)}
+svg .head-warn{fill:var(--warn)}
+svg text{fill:var(--fig-text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+svg .t{font-size:13px}
+svg .tb{font-size:14px;font-weight:600}
+svg .tm{font-size:12px;fill:var(--fig-muted)}
+svg .ts{font-size:11px;fill:var(--fig-muted)}
+svg .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+svg .mono-bad{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;fill:var(--bad)}
+svg .mono-muted{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;fill:var(--fig-muted)}
+svg .term{fill:var(--code-bg);stroke:var(--rule)}
+svg .dot{fill:var(--accent)}
+svg .dot2{fill:var(--warn)}
+nav.toc{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:10px 16px;margin:20px 0}
+nav.toc ol{margin:6px 0;padding-left:22px}
+nav.toc li{margin:2px 0}
+</style>
+</head>
+<body>
+<main>
+
+<h1>qclone v6.2: spinning disks, layout and hashes</h1>
+<div class="status">
+  <div><strong>Status:</strong> draft · <strong>Revision:</strong> v6.2 · <strong>Date:</strong> October 14th, 2026</div>
+  <div><strong>Builds on:</strong> the v5 as-built in the repo, <code>docs/built/qclone-v5-built.html</code>.</div>
+  <div><strong>Supersedes:</strong> <code>qclone-v6.1.html</code>, in this folder. What changed, all in <a href="#xattrs">5.11.1</a>:
+    <ul>
+      <li>The hash xattrs are named: prefix <code>user.qrux.revfs</code> on macOS and Linux, one xattr per field, eight fields.</li>
+      <li><code>user.qrux.revfs.v</code> is written last and works as a commit marker.</li>
+      <li>Encoding: cryptographic values in hex; size in decimal bytes; modification time in ISO 8601, UTC, with nanoseconds.</li>
+      <li>New: the record names the version of the file it describes (size and modification time), and counts as absent when they don't match.</li>
+      <li>New: modification times are compared at the resolution of the filesystem the file is on.</li>
+      <li>Open questions: "xattr names and encoding" closed; one added (how HFS+ reduces a time).</li>
+    </ul>
+  </div>
+  <div><strong>Mockup:</strong> none exists. The one figure of the screen below (figure 6) is drawn from this conversation, not from a mockup.</div>
+  <div><strong>Source:</strong> a design conversation between Q and Claude on October 14th, 2026. Q's words are quoted next to each decision.</div>
+</div>
+
+<div class="legend">
+  <p><span class="tag d">decided</span> Q decided it, in the words quoted.</p>
+  <p><span class="tag c">Claude</span> Claude proposed it and Q didn't object, or Q delegated it. Build it, but it can change.</p>
+  <p><span class="tag o">open</span> Not settled. Listed again under <a href="#open">Open questions</a>.</p>
+  <p><span class="tag m">measure</span> Code measures this before building on it, and reports the number.</p>
+</div>
+
+<nav class="toc" aria-label="Contents">
+<ol>
+  <li><a href="#problem">Problem</a></li>
+  <li><a href="#goal">Goal</a></li>
+  <li><a href="#nongoals">Non-goals</a></li>
+  <li><a href="#terms">Terms</a></li>
+  <li><a href="#behavior">Behavior</a>
+    <ol>
+      <li><a href="#profiles">Per-disk profiles and the four scenarios</a></li>
+      <li><a href="#survey">The survey (<code>--survey</code>)</a></li>
+      <li><a href="#plan">Planning before the head moves</a></li>
+      <li><a href="#buffer">The reorder buffer: RAM, then a scratch SSD</a></li>
+      <li><a href="#elevator">Reading an HDD source: the elevator</a></li>
+      <li><a href="#stall">A stall on an HDD source: the spinner's quarantine</a></li>
+      <li><a href="#phases">End of run: sweep, gentle return, grind</a></li>
+      <li><a href="#dest">Writing an HDD destination</a></li>
+      <li><a href="#layout">Layout: <code>finder</code> and <code>unix</code></a></li>
+      <li><a href="#skeleton">Directory skeleton and the yellow tag</a></li>
+      <li><a href="#hashes">Hashes in xattrs</a> (and <a href="#xattrs">5.11.1, the xattrs</a>)</li>
+      <li><a href="#skip">Skipping unchanged files</a></li>
+      <li><a href="#verify">Verify (<code>--verify</code>)</a></li>
+      <li><a href="#integrity">Source integrity on read</a></li>
+      <li><a href="#display">The display</a></li>
+      <li><a href="#linux">Linux</a></li>
+    </ol>
+  </li>
+  <li><a href="#rules">Rules that cut across everything</a></li>
+  <li><a href="#flags">Flags</a></li>
+  <li><a href="#qfrag">qfrag (a separate tool, noted here only)</a></li>
+  <li><a href="#build">Build order and measurements first</a></li>
+  <li><a href="#open">Open questions</a></li>
+  <li><a href="#decisions">Decisions so far</a></li>
+</ol>
+</nav>
+
+<h2 id="problem">1. Problem</h2>
+<p>v1 to v5 tuned qclone for one case: a degraded SSD read onto an SSD. Its machinery assumes concurrency is free and data age is what makes a read slow. Examples are 32 reads in flight, hash order to mix old and new data, breadth-first tries across up to 1,024 open files, and probes scattered by verdict age.</p>
+<p>A spinning disk is the opposite. It has one actuator and one head position, so concurrency doesn't overlap anything. Position is what makes a read slow: a seek plus half a rotation costs about 12–15 ms, while 256 KiB read in sequence costs about 1.5 ms. Every lever v5 pulls generates seeks. On a write it's the same story: v5 writes many files at once, by offset, with an <code>fsync</code> per file. On a spinning destination, each of those is a trip of the head.</p>
+<p>Q's next run is a backup of everything v5 just copied, from an SSD onto spinning disks. Q: "you need to separate SOURCE from DESTINATION; that totally affects how it's going to work."</p>
+
+<h2 id="goal">2. Goal</h2>
+<ol>
+  <li><span class="tag d">decided</span> qclone does the right thing for each of four scenarios, chosen per disk rather than by one "HDD mode":
+    <ul>
+      <li>ssd → ssd: "what everything up to r5 has been optimizing." v6 must not regress it.</li>
+      <li>ssd → hdd: "what's coming next, as I backup everything I just copied."</li>
+      <li>hdd → hdd: "almost always has a goal of 'realigning what's next with the sorted dir traveersal, not —dirent order.'"</li>
+      <li>hdd → ssd: "usually a data migration, where HDD full read-speed is the bottleneck, b/c who cares where it lands on the SSD."</li>
+    </ul>
+  </li>
+  <li><span class="tag d">decided</span> When both sides can't be optimal, the destination wins: "both preferring to hurt the source so dest can get optimized."</li>
+  <li><span class="tag d">decided</span> On a Mac, a destination laid out by v6 makes Finder and QuickLook as fast as possible when you arrow through a folder: "Imagine a directory with 10,000 frames from a wedding shoot. I want to quickly down-arrow them over them and get the Finder <em>AND</em> quicklook preview as fast as possible. Whatever gives me that, is the shape I want on disk."</li>
+  <li><span class="tag d">decided</span> Every file qclone copies carries salted hashes, and hashes signed by a key in the Secure Enclave, so "the hashes can't be forged by making a new file."</li>
+  <li><span class="tag d">decided</span> Linux is a first-class target alongside macOS.</li>
+</ol>
+
+<h2 id="nongoals">3. Non-goals</h2>
+<ol>
+  <li>exFAT. Q: "IDC if it makes a mess; I'm not using it." xattrs on exFAT become AppleDouble <code>._</code> files; nothing in v6 works around that.</li>
+  <li>MD5. Q: "Skip md5; too slow."</li>
+  <li>Hashing files a run skips as unchanged. That's qfrag's job (<a href="#qfrag">section 8</a>).</li>
+  <li>Defragmenting in place. That's qfrag too.</li>
+  <li>Finder's "busy" placeholder (the magic creation date that dims a file and stops it opening). Q: "I hate that finder doesn't let me open."</li>
+  <li>Dataless files (the iCloud-style placeholders). They need a File Provider extension, which isn't available to a plain command-line tool.</li>
+  <li>Cloud remotes, as in v5.</li>
+</ol>
+
+<h2 id="terms">4. Terms</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Term</th><th>Meaning in this spec</th></tr></thead>
+<tbody>
+<tr><td>Profile</td><td>How qclone treats one disk: <em>ssd</em> or <em>hdd</em>, chosen separately for the source and the destination.</td></tr>
+<tr><td>LBA</td><td>A block's address on the disk, from 0 up. The head reads the next address almost for free; any other address costs a seek.</td></tr>
+<tr><td>Extent</td><td>A contiguous piece of a file at a known LBA range. A fragmented file has several.</td></tr>
+<tr><td>Sequence S</td><td>Every file to copy, in the destination's layout order (<a href="#layout">5.9</a>). The writer writes in this order.</td></tr>
+<tr><td>Buffer</td><td>Space between the reader and the writer: RAM first, then a scratch SSD if one is given.</td></tr>
+<tr><td>Elevator</td><td>The reader's way of serving pending extents in LBA order, sweeping in one direction.</td></tr>
+<tr><td>Skip-ahead</td><td>On a stall, marking the spot, jumping forward and carrying on, instead of retrying.</td></tr>
+<tr><td>Skipped range</td><td>Bytes that weren't read because skip-ahead jumped over them.</td></tr>
+<tr><td>Problem state</td><td>A sticky flag on a disk that means qclone won't write to it again this run (<a href="#rules">6.1</a>).</td></tr>
+<tr><td>Salted hash</td><td><code>H(salt ‖ data)</code> with a random 32-byte salt per file, for H in SHA-256 and BLAKE3.</td></tr>
+<tr><td>Signed hash</td><td>An ECDSA signature by a key in the Secure Enclave over a file's two salted hashes.</td></tr>
+<tr><td>Key-id</td><td>A hash of the Secure Enclave key's public half. It names which key signed.</td></tr>
+</tbody></table></div>
+
+<h2 id="behavior">5. Behavior</h2>
+
+<h3 id="profiles">5.1 Per-disk profiles and the four scenarios</h3>
+<ol>
+  <li><span class="tag d">decided</span> The source and the destination each get a profile, ssd or hdd, from that disk's own report: <code>Medium</code> from IOKit on macOS (already read by <code>internal/devstat</code>), and <code>/sys/block/&lt;dev&gt;/queue/rotational</code> on Linux.</li>
+  <li><span class="tag c">Claude</span> <code>--medium-src ssd|hdd</code> and <code>--medium-dst ssd|hdd</code> override it. Reason: enclosures, bridges and RAID controllers can report the wrong thing or nothing. The flag names are open.</li>
+  <li><span class="tag d">decided</span> ssd → ssd behaves as v5 does, plus hashes, layout and the yellow tag.</li>
+  <li><span class="tag d">decided</span> ssd → hdd: the destination's order wins outright. One writer goes through S in order. The SSD reads are prefetch that runs ahead of the writer. "Absolutely sorted. The seeking around on the SSD won't cost anything." v5's lanes, tries and probes still apply to the SSD source.</li>
+  <li><span class="tag d">decided</span> hdd → ssd: the source's order wins outright. The reader sweeps the source in LBA order as fast as it will go, and the SSD takes bytes in whatever order they come. "read as fast as the disk can go, and write whatever to the SSD."</li>
+  <li><span class="tag d">decided</span> hdd → hdd: the destination's order wins. The source is read through the reorder buffer (<a href="#buffer">5.4</a>) and pays in seeks.</li>
+</ol>
+
+<figure>
+<svg viewBox="0 0 720 330" role="img" aria-labelledby="f1t">
+<title id="f1t">The four scenarios as a two-by-two grid, source down the side and destination across the top. SSD to SSD: v5's case, no regression. SSD to HDD: the destination's order wins and the SSD reads are prefetch. HDD to SSD: the source's order wins and the HDD is swept in LBA order. HDD to HDD: the destination's order wins and the source pays in seeks, through a buffer of RAM and then a scratch SSD.</title>
+<text x="250" y="24" text-anchor="middle" class="tb">destination: SSD</text>
+<text x="550" y="24" text-anchor="middle" class="tb">destination: HDD</text>
+<text x="20" y="110" class="tb">source:</text><text x="20" y="128" class="tb">SSD</text>
+<text x="20" y="250" class="tb">source:</text><text x="20" y="268" class="tb">HDD</text>
+<rect x="100" y="40" width="300" height="130" rx="10" class="box"/>
+<text x="250" y="78" text-anchor="middle" class="tb">ssd → ssd</text>
+<text x="250" y="102" text-anchor="middle" class="t">v5's case</text>
+<text x="250" y="124" text-anchor="middle" class="tm">lanes, tries, probes as in v5</text>
+<text x="250" y="144" text-anchor="middle" class="tm">must not regress</text>
+<rect x="410" y="40" width="300" height="130" rx="10" class="box-acc"/>
+<text x="560" y="78" text-anchor="middle" class="tb">ssd → hdd</text>
+<text x="560" y="102" text-anchor="middle" class="t">destination order wins</text>
+<text x="560" y="124" text-anchor="middle" class="tm">one writer, through S in order</text>
+<text x="560" y="144" text-anchor="middle" class="tm">SSD reads are prefetch</text>
+<rect x="100" y="180" width="300" height="130" rx="10" class="box-ok"/>
+<text x="250" y="218" text-anchor="middle" class="tb">hdd → ssd</text>
+<text x="250" y="242" text-anchor="middle" class="t">source order wins</text>
+<text x="250" y="264" text-anchor="middle" class="tm">sweep in LBA order, flat out</text>
+<text x="250" y="284" text-anchor="middle" class="tm">where it lands doesn't matter</text>
+<rect x="410" y="180" width="300" height="130" rx="10" class="box-warn"/>
+<text x="560" y="218" text-anchor="middle" class="tb">hdd → hdd</text>
+<text x="560" y="242" text-anchor="middle" class="t">destination order wins</text>
+<text x="560" y="264" text-anchor="middle" class="tm">source pays in seeks</text>
+<text x="560" y="284" text-anchor="middle" class="tm">buffer: RAM, then scratch SSD</text>
+</svg>
+<figcaption>Figure 1. The four scenarios. Only hdd → hdd has two disks that each want their own order. In the other three, the SSD side doesn't care, so the HDD side wins.</figcaption>
+</figure>
+
+<h3 id="survey">5.2 The survey (<code>--survey</code>)</h3>
+<ol>
+  <li><span class="tag d">decided</span> qclone gets a read-only survey mode, built as part of the tool, not as a separate probe. Q: "Yeah—build it as part of the tool."</li>
+  <li><span class="tag c">Claude</span> It walks a volume, gets each file's extents (<code>F_LOG2PHYS</code> on macOS, <code>FIEMAP</code> on Linux), and reports: extents per file (a histogram), the sizes of the gaps between extents in LBA order (a histogram), and how far S is from LBA order. One possible measure of that distance is the total seek distance of reading S file by file, compared with one LBA sweep.</li>
+  <li><span class="tag c">Claude</span> It reads only metadata, never file contents, and writes nothing.</li>
+  <li><span class="tag c">Claude</span> Code builds it first and runs it on one of Q's spinning disks, to show whether the elevator (<a href="#elevator">5.5</a>) is solving a real problem there. If files average about one extent and S is close to LBA order, the elevator has little to do.</li>
+  <li><span class="tag c">Claude</span> Its extent and survey code is shared with qfrag (<a href="#qfrag">section 8</a>), so qfrag isn't a rewrite.</li>
+</ol>
+
+<h3 id="plan">5.3 Planning before the head moves</h3>
+<ol>
+  <li><span class="tag d">decided</span> Metadata is kept in RAM, spilling to the scratch SSD if needed. Q: "maybe RAM/SSD should be holding as much metadata as possible."</li>
+  <li><span class="tag c">Claude</span> With an HDD source, the walk (paths, sizes, modification times, and extents) finishes before the sweep begins, so the head visits the catalog area once and never goes back to it for metadata in the middle of the sweep. v5 starts copying while the walk is still running; that stays true for an SSD source.</li>
+  <li><span class="tag c">Claude</span> Reason it's cheap: on HFS+ the catalog and extents-overflow files are B-trees in their own area, so the walk is a few hundred MB of mostly sequential reading, not a seek per file. A million files is a few hundred MB of plan in RAM.</li>
+</ol>
+
+<h3 id="buffer">5.4 The reorder buffer: RAM, then a scratch SSD</h3>
+<ol>
+  <li><span class="tag d">decided</span> RAM budget: a flag. Q: "Let user config with switch." The default on macOS is the smaller of free memory and half of available memory, read once at start. Q: "On macOS, take the lesser of free or available/2." Available means free + inactive + speculative pages.</li>
+  <li><span class="tag o">open</span> The default on Linux. A natural equivalent is the smaller of <code>MemFree</code> and half of <code>MemAvailable</code> from <code>/proc/meminfo</code>; not confirmed.</li>
+  <li><span class="tag d">decided</span> A spare SSD can be given as reorder scratch, to help hdd → hdd. Q: "consider an option where there's a spare SSD (e.g., a 1TB or 4TB) which can be used as a reordering scratch drive." Capacity is the RAM budget first, then the scratch SSD.</li>
+  <li><span class="tag d">decided</span> The shape, in Q's words: "firehose off the hdd → wait until whole tree can be built → if whole tree can't be built (in the spare capacity, RAM 1st, then SSD), DFS descend until it can." That is: take the largest subtree, in DFS order, whose files fit in the capacity. Read its files off the HDD in LBA order into the buffer. When it's complete, write it to the destination in S order. If a subtree doesn't fit, descend into its children, in order, and apply the same test to each.</li>
+  <li><span class="tag c">Claude</span> A single file bigger than the capacity is its own unit and streams through by offset.</li>
+  <li><span class="tag c">Claude</span> Choosing what fits needs only the plan's sizes (<a href="#plan">5.3</a>), not a pass over the data.</li>
+  <li><span class="tag c">Claude</span> Bytes read from outside the current unit (gap fill, <a href="#elevator">5.5</a>) may stay in the buffer if there's room, and are evicted first. Bytes of the current unit are never evicted.</li>
+  <li><span class="tag o">open</span> Claude proposed generalizing the subtree to any consecutive run of S, which needn't line up with directory boundaries, and then to a sliding window over S: the window holds the next files of S whose sizes fit, the writer takes completed files off its front in order, and the back advances as the front drains. That way the writer never waits for a whole subtree. Q hasn't confirmed it. Until he does, build the subtree rule as decided.</li>
+  <li><span class="tag c">Claude</span> Scratch costs a second write and a second read of every byte that goes through it. It pays off only when the seeks it saves on the source cost more than that round trip.</li>
+</ol>
+
+<figure>
+<svg viewBox="0 0 720 250" role="img" aria-labelledby="f2t">
+<title id="f2t">The hdd to hdd pipeline, left to right. The source HDD is read by the elevator in LBA order. Bytes go into the buffer, which is RAM first and then a scratch SSD. The writer takes complete files out of the buffer in the destination's order, S, and writes them to the destination HDD in batches. A hashing tap on the stream computes the salted hashes as bytes pass through.</title>
+<defs>
+<marker id="h2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+</defs>
+<rect x="10" y="60" width="150" height="90" rx="10" class="box-warn"/>
+<text x="85" y="94" text-anchor="middle" class="tb">source HDD</text>
+<text x="85" y="116" text-anchor="middle" class="tm">elevator,</text>
+<text x="85" y="132" text-anchor="middle" class="tm">LBA order</text>
+<rect x="210" y="30" width="190" height="150" rx="10" class="box-acc"/>
+<text x="305" y="56" text-anchor="middle" class="tb">buffer</text>
+<rect x="228" y="70" width="154" height="40" rx="6" class="box"/>
+<text x="305" y="95" text-anchor="middle" class="t">RAM (first)</text>
+<rect x="228" y="120" width="154" height="40" rx="6" class="box"/>
+<text x="305" y="145" text-anchor="middle" class="t">scratch SSD (then)</text>
+<rect x="450" y="60" width="110" height="90" rx="10" class="box"/>
+<text x="505" y="94" text-anchor="middle" class="tb">writer</text>
+<text x="505" y="116" text-anchor="middle" class="tm">order S,</text>
+<text x="505" y="132" text-anchor="middle" class="tm">in batches</text>
+<rect x="600" y="60" width="110" height="90" rx="10" class="box-warn"/>
+<text x="655" y="94" text-anchor="middle" class="tb">dest HDD</text>
+<text x="655" y="116" text-anchor="middle" class="tm">contiguous,</text>
+<text x="655" y="132" text-anchor="middle" class="tm">in layout order</text>
+<path d="M160,105 L204,105" class="arrow" marker-end="url(#h2)"/>
+<path d="M400,105 L444,105" class="arrow" marker-end="url(#h2)"/>
+<path d="M560,105 L594,105" class="arrow" marker-end="url(#h2)"/>
+<rect x="210" y="200" width="190" height="36" rx="8" class="box"/>
+<text x="305" y="223" text-anchor="middle" class="t">hashes, from the stream</text>
+<path d="M182,105 L182,218 L204,218" class="line" marker-end="url(#h2)"/>
+</svg>
+<figcaption>Figure 2. hdd → hdd. In ssd → hdd the left box is an SSD and the buffer is only prefetch. In hdd → ssd the writer takes bytes in arrival order.</figcaption>
+</figure>
+
+<h3 id="elevator">5.5 Reading an HDD source: the elevator</h3>
+<ol>
+  <li><span class="tag c">Claude</span> The reader keeps the pending extents of the current unit (<a href="#buffer">5.4</a>) sorted by LBA and serves them in that order.</li>
+  <li><span class="tag d">decided</span> One way: read upward to the highest pending extent, then jump back to the lowest pending extent and read upward again. Extents that join while a sweep is running wait for the next sweep if they're behind the head. The direction is one constant in the code. Q: "one way for now. Flippable later."</li>
+  <li><span class="tag o">open</span> Spin or seek, per gap. Claude proposed: read through a gap between two pending extents when it's shorter than a seek's worth of bytes (sequential rate × seek time, about 2 MB at 150 MB/s and 12 ms), and seek over it when it's longer. Both numbers would be measured on the drive: seek time from v5's calibration pass, sequential rate from the sweep itself. Q hasn't decided this.</li>
+  <li><span class="tag c">Claude</span> Chunks on an HDD source are large (1–4 MiB, open), not v5's 256 KiB cap. The cap existed because queue overflow spoiled v5's per-read timing; a spinning source isn't judged that way.</li>
+  <li><span class="tag c">Claude</span> Reads in flight on an HDD source are few (2–4) and adjacent, so the next sequential read is already queued when the current one finishes. W and R don't apply. Reason: a spinning disk has a 32-deep command queue (NCQ), which lets it reorder, but only one actuator, so it does one thing at a time.</li>
+  <li><span class="tag o">open</span> Whether to let the OS cache stay on for HDD source reads so its readahead helps, instead of <code>F_NOCACHE</code>. That trades readahead against an honest rate meter.</li>
+</ol>
+
+<figure>
+<svg viewBox="0 0 720 210" role="img" aria-labelledby="f3t">
+<title id="f3t">A one-way elevator on a number line of LBAs, in millions, from 0 to 100. First sweep, in blue: pending pieces at 10, 20, 40, 70 and 90, read upward in that order. Then a long jump back, dashed in amber, to the lowest piece that joined during the sweep, at 5. Second sweep: 5, 30 and 60, upward again.</title>
+<defs>
+<marker id="h3a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-acc"/></marker>
+<marker id="h3w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-warn"/></marker>
+</defs>
+<line x1="40" y1="110" x2="680" y2="110" class="line"/>
+<text x="40" y="132" text-anchor="middle" class="ts">0</text>
+<text x="360" y="132" text-anchor="middle" class="ts">50</text>
+<text x="680" y="132" text-anchor="middle" class="ts">100 (millions of LBAs)</text>
+<circle cx="104" cy="110" r="6" class="dot"/><text x="104" y="98" text-anchor="middle" class="ts">10</text>
+<circle cx="168" cy="110" r="6" class="dot"/><text x="168" y="98" text-anchor="middle" class="ts">20</text>
+<circle cx="296" cy="110" r="6" class="dot"/><text x="296" y="98" text-anchor="middle" class="ts">40</text>
+<circle cx="488" cy="110" r="6" class="dot"/><text x="488" y="98" text-anchor="middle" class="ts">70</text>
+<circle cx="616" cy="110" r="6" class="dot"/><text x="616" y="98" text-anchor="middle" class="ts">90</text>
+<path d="M104,70 L616,70" class="arrow-acc" marker-end="url(#h3a)"/>
+<text x="360" y="60" text-anchor="middle" class="t">sweep 1: 10 → 20 → 40 → 70 → 90</text>
+<circle cx="72" cy="110" r="6" class="dot2"/><text x="72" y="152" text-anchor="middle" class="ts">5</text>
+<circle cx="232" cy="110" r="6" class="dot2"/><text x="232" y="152" text-anchor="middle" class="ts">30</text>
+<circle cx="424" cy="110" r="6" class="dot2"/><text x="424" y="152" text-anchor="middle" class="ts">60</text>
+<path d="M616,170 L80,170" class="arrow-warn" marker-end="url(#h3w)"/>
+<text x="350" y="190" text-anchor="middle" class="tm">one long jump back to the lowest pending piece, then sweep 2: 5 → 30 → 60 → …</text>
+</svg>
+<figcaption>Figure 3. One way. The pieces at 5, 30 and 60 joined during sweep 1, behind the head, so they wait for sweep 2. Two way would read 60, 30, 5 on the way down instead, saving the jump back, about 15 ms. But a piece just behind the turnaround would wait almost two sweeps, and the writer, bound to S order, would wait with it.</figcaption>
+</figure>
+
+<h3 id="stall">5.6 A stall on an HDD source: the spinner's quarantine</h3>
+<ol>
+  <li><span class="tag d">decided</span> On a spinning source, a read that stalls is the spinner's equivalent of v5's quarantine. Q: "This becomes the spinner analogue of 'quarantine', which is bad-sector found, mark it, don't go back until everything else is done."</li>
+  <li><span class="tag d">decided</span> Never on the destination. Q: "And certainly don't use it if it's the destination." A destination that stalls on a write is a failing destination: the run stops and says so.</li>
+  <li><span class="tag c">Claude</span> Skip-ahead: when a read passes the stall line, record the range as skipped, jump forward, and carry on. Each stall in a row doubles the skip; each clean read halves it. (This is ddrescue's rule.)</li>
+  <li><span class="tag c">Claude</span> The stall line is about 500 ms, against 10–30 ms for a healthy read with its seek. On a spinner it's set by what a drive does when a sector is weak: the drive runs its own retry ladder, which can take seconds, and while it does, every other queued command waits. So a weak sector shows up as every read in flight stalling at once, not one slow read. The exact number is open.</li>
+  <li><span class="tag c">Claude</span> v5's per-read verdicts, lanes, tries and probes don't run on an HDD source. One stalled read parks the only head, so there's nothing to overlap.</li>
+  <li><span class="tag d">decided</span> Settings that make the drive answer sooner are tried when they're available. Q: "if there are options to be tried which makes the thing more responsive, try them." The one known: capping the drive's error recovery at 7 seconds (SCT ERC, <code>smartctl -l scterc,70,70</code>). It works only if the enclosure passes the command through. Never on a destination.</li>
+  <li><span class="tag o">open</span> Whether qclone sets the ERC cap itself or leaves it as a step before the run, with a note on how to tell whether it took.</li>
+</ol>
+
+<h3 id="phases">5.7 End of run: sweep, gentle return, grind</h3>
+<ol>
+  <li><span class="tag d">decided</span> A run with an HDD source goes through three phases, back to back, in one command. Q: "Combine 3, then 1."
+    <ol>
+      <li><strong>Sweep.</strong> The whole plan, with skip-ahead on.</li>
+      <li><strong>Gentle return.</strong> One pass over the skipped ranges in LBA order, with ordinary patience and no bisection. It picks up the ranges that were only skipped on suspicion.</li>
+      <li><strong>Grind.</strong> Whatever still errors gets v5's treatment: 3 tries, bisect down to 4 KiB, stop after 64 failed reads per chunk. What's left is an unreadable spot, and <code>--rescue</code> handles it as in v5.</li>
+    </ol>
+  </li>
+  <li><span class="tag c">Claude</span> Ctrl-C between phases stops cleanly. Every file touching a skipped range is still a <code>.part</code> with a <code>.map</code>, so a rerun picks up at the next phase.</li>
+  <li><span class="tag c">Claude</span> The display names the phase, so a watcher can stop the grind on purpose if the drive sounds wrong.</li>
+  <li><span class="tag c">Claude</span> Reason for this order: on a failing spinner, each retry costs head time and risk. Getting the good data first and grinding last is the design value, not a nicety.</li>
+</ol>
+
+<figure>
+<svg viewBox="0 0 720 150" role="img" aria-labelledby="f4t">
+<title id="f4t">The three phases of a run with an HDD source, left to right in one command. Phase 1, sweep: the whole plan, skipping ahead on stalls. Phase 2, gentle return: the skipped ranges, once, in LBA order, with ordinary patience. Phase 3, grind: what still errors, with v5's retries and bisection; leftovers are governed by --rescue. Ctrl-C between phases stops cleanly and a rerun resumes at the next phase.</title>
+<defs>
+<marker id="h4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+</defs>
+<rect x="10" y="20" width="210" height="90" rx="10" class="box-ok"/>
+<text x="115" y="50" text-anchor="middle" class="tb">1. sweep</text>
+<text x="115" y="72" text-anchor="middle" class="tm">the whole plan</text>
+<text x="115" y="90" text-anchor="middle" class="tm">skip ahead on stalls</text>
+<rect x="255" y="20" width="210" height="90" rx="10" class="box-acc"/>
+<text x="360" y="50" text-anchor="middle" class="tb">2. gentle return</text>
+<text x="360" y="72" text-anchor="middle" class="tm">skipped ranges, once</text>
+<text x="360" y="90" text-anchor="middle" class="tm">LBA order, ordinary patience</text>
+<rect x="500" y="20" width="210" height="90" rx="10" class="box-bad"/>
+<text x="605" y="50" text-anchor="middle" class="tb">3. grind</text>
+<text x="605" y="72" text-anchor="middle" class="tm">v5's retries and bisection</text>
+<text x="605" y="90" text-anchor="middle" class="tm">leftovers: --rescue</text>
+<path d="M220,65 L249,65" class="arrow" marker-end="url(#h4)"/>
+<path d="M465,65 L494,65" class="arrow" marker-end="url(#h4)"/>
+<text x="360" y="136" text-anchor="middle" class="tm">Ctrl-C between phases stops cleanly; a rerun resumes at the next phase</text>
+</svg>
+<figcaption>Figure 4. The phases.</figcaption>
+</figure>
+
+<h3 id="dest">5.8 Writing an HDD destination</h3>
+<ol>
+  <li><span class="tag d">decided</span> One writer goes through S in order. Each file is written in one contiguous run.</li>
+  <li><span class="tag c">Claude</span> Each file's space is preallocated (<code>F_PREALLOCATE</code> on macOS, <code>fallocate</code> on Linux) so a large file isn't split into extents. When the survey code is present, the file's extents are checked after the write, and a split file is counted in the summary.</li>
+  <li><span class="tag d">decided</span> Flushes go in batches, not per file. Q: "I want it to 'appear fast', and if it fails (power out, whatever), then make it recoverable and resumable."</li>
+  <li><span class="tag c">Claude</span> A batch is a number of files or bytes (size open). Each file in a batch is written as a hidden <code>.qclone-*.part</code>, as in v5. At the end of the batch: one flush for the whole batch, then all the renames, then all the xattrs, so the journal is visited once per batch. A crash loses at most the last unflushed batch, and every file in it is still a hidden part with its map, so nothing looks complete that isn't. Resume is v5's mechanism, unchanged.</li>
+  <li><span class="tag c">Claude</span> The batch's flush is <code>F_FULLFSYNC</code> on macOS, which flushes the drive's own write cache. v5 uses plain <code>fsync</code> per file, by choice, to keep the cost small (see the comment in <code>internal/copier/engine.go</code>). One real flush per batch is cheaper than v5's per-file one and stronger.</li>
+  <li><span class="tag c">Claude</span> A destination HDD gets no seek-heavy metadata in the middle of a batch: the <code>.map</code> update every 2 seconds is folded into the batch flush.</li>
+</ol>
+
+<h3 id="layout">5.9 Layout: <code>finder</code> and <code>unix</code></h3>
+<ol>
+  <li><span class="tag d">decided</span> The order of S, and so the order files land on the destination, is a command-line option. Q: "it needs to be a command line option."</li>
+  <li><span class="tag d">decided</span> The default comes from the destination's filesystem: <code>unix</code> on ext*, btrfs, xfs and the like; <code>finder</code> on APFS and HFS+. Q: "based on dest filesystem, choose those defaults (1) for a linux-like (ext*, btrfs, xfs, etc), and whatever we're doing now with finder for APFS/HFS+."</li>
+  <li><span class="tag d">decided</span> Within a folder, sort by name, not size. Q: "Name. Because this is what keeps subsequent hdd → hdd transfers same (at least from a human looking over the shoulder of the rsync, and using it to judge where it is)."</li>
+  <li><span class="tag d">decided</span> <code>unix</code>: byte-wise compare on names, with files and subfolders interleaved in one sorted list, descending into a folder where it falls. Q: "interleave." For a folder holding <code>.hidden</code>, <code>README</code>, <code>Z.txt</code>, <code>b/</code> (with <code>x</code> and <code>y</code>) and <code>c.txt</code>, the order is <code>.hidden</code>, <code>README</code>, <code>Z.txt</code>, <code>b/x</code>, <code>b/y</code>, <code>c.txt</code>. This is what v5's <code>--order dfs</code> already does (<code>internal/plan/plan.go</code>, which sorts each folder's entries by name and recurses in place).
+    <br><span class="tag c">Claude</span> A note on Q's reason, "matches <code>ls</code> behavior on unix side": <code>ls</code> lists names interleaved, but <code>ls -R</code> descends only after finishing the folder. <code>find</code> and <code>tar</code> are the tools that interleave this way when they read contents. The decision stands either way.</li>
+  <li><span class="tag d">decided</span> <code>finder</code>: within a folder, the folder's own files in Finder's name order, as one contiguous run, then its subfolders in the same order, each recursed into. Finder's name order is case-insensitive, compares runs of digits by value (<code>IMG_2</code> before <code>IMG_10</code>), and is Unicode-aware.
+    <br><span class="tag c">Claude</span> Use the system's own compare (CoreFoundation's <code>CFStringCompare</code> with the flags behind <code>localizedStandardCompare:</code>) rather than a reimplementation that could be off by one somewhere. qclone already links CoreFoundation for IOKit.</li>
+  <li><span class="tag d">decided</span> Q runs Finder with folders first, and asked that it be taken into account. Q: "I know that's a view, but if that's a factor, optimize for that default." <span class="tag c">Claude</span> It doesn't change the layout: a folder has no data blocks, so arrowing past the folders at the top of the view reads nothing from the disk. The files below them are still one contiguous run in Finder's order.</li>
+  <li><span class="tag c">Claude</span> What this buys: the first pass through a folder of 10,000 frames, when Finder makes a QuickLook thumbnail of each one, becomes one sequential sweep instead of 10,000 seeks. After that the thumbnails are cached on the boot disk, and arrowing is limited by CPU and cache, not the HDD. Pressing space on a frame reads that file, and the next frame is physically next.</li>
+  <li><span class="tag c">Claude</span> The layout depends on the destination filesystem placing consecutive new files next to each other. HFS+ mostly does, but doesn't promise to. The extent check in <a href="#dest">5.8</a> says whether it did.</li>
+  <li><span class="tag c">Claude</span> v5's <code>--order</code> (hash, dfs, dirent) still sets the order for an SSD destination. With an HDD destination, the layout decides.</li>
+</ol>
+
+<h3 id="skeleton">5.10 Directory skeleton and the yellow tag</h3>
+<ol>
+  <li><span class="tag d">decided</span> Every destination directory is created before any file data is written. Q: "skel-first, with the proviso we can do the xattr tagging." On a spinner this is cheap: a directory is a catalog record, so the head stays in the catalog area and batches through them.</li>
+  <li><span class="tag d">decided</span> Anything not yet copied wears a yellow Finder tag: each directory from the moment it's created, and each file from the moment its part appears. The tag comes off when the item is complete (for a directory, when everything in it is). Q: "Just do 3." (Option 3 was the tag.) Finder can open the item the whole time.</li>
+  <li><span class="tag c">Claude</span> The tag is the <code>com.apple.metadata:_kMDItemUserTags</code> xattr, a binary property list holding all of an item's tags. qclone adds and removes only its own yellow tag and leaves any other tags alone.</li>
+  <li><span class="tag c">Claude</span> The tag is only a display. Whether a file is done is still decided from qclone's own state (part, map, <code>.bad</code> marker, size and time), so removing a tag by hand can't make a half-copied file look finished.</li>
+  <li><span class="tag c">Claude</span> Directory modes and times are still set at the end, as in v5.</li>
+  <li><span class="tag o">open</span> What the tag looks like on Linux, where there's no Finder. Possibly a <code>user.</code> xattr with the same meaning, or nothing.</li>
+</ol>
+
+<h3 id="hashes">5.11 Hashes in xattrs</h3>
+<ol>
+  <li><span class="tag d">decided</span> v6 copies xattrs, which v5 doesn't. This comes first: it's what carries the source's own xattrs and what holds the new ones.</li>
+  <li><span class="tag d">decided</span> Two kinds of hash, "not bare and salted, but rather, salted, and salted-with-key," for each of two algorithms, SHA-256 and BLAKE3. No MD5.</li>
+  <li><span class="tag d">decided</span> A random 256-bit salt per file. Q: "salt per file."</li>
+  <li><span class="tag d">decided</span> The key lives in the Secure Enclave, behind Touch ID. Q: "I want a per-file salt, combined with a secret key, to come out of touch-id (so backed by the secure enclave)... xattr has the salt and the key-id. This way, the hashes can't be forged by making a new file."</li>
+  <li><span class="tag d">decided</span> The signed hash is a signature, not a keyed hash in software, so anyone with the public key can check it. Q: "A if possible." The flow:
+    <ul>
+      <li>Once, ever: the Secure Enclave generates a P-256 key pair, usable only after Touch ID. The private half never leaves it. The key-id is a hash of the public half.</li>
+      <li>Once per run: one Touch ID prompt.</li>
+      <li>Per file, in software: a new salt; <code>s = SHA-256(salt ‖ data)</code> and <code>b = BLAKE3(salt ‖ data)</code>.</li>
+      <li>Per file, in the Secure Enclave: one ECDSA signature. The enclave sees only the digest it signs, never the data or the salt.</li>
+      <li>Verify, anywhere: public key, salt and file. Recompute both hashes and check the signature. Making a signature that checks needs the enclave.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> One signature per file over both hashes (<code>s ‖ b</code>), not one per algorithm. Q asked why it mattered; it barely does. Forging it would need a file that matches both hashes, so it holds as long as either does, and it halves the enclave work.</li>
+  <li><span class="tag m">measure</span> How fast the Secure Enclave signs. Q: "Measure this." Claude's guess is 5–20 ms per signature, so 50–200 files a second, which is not verified. If it's too slow for folders of small files, the fallback is one signature per batch, over a Merkle root of the batch's files' hashes, which keeps verify-anywhere. Code reports the number before building on either.</li>
+  <li><span class="tag d">decided</span> Hashes come from the stream: the bytes pass through anyway, so each file's hashes accumulate in RAM and are written when the file completes, in the same batch as its rename.</li>
+  <li><span class="tag d">decided</span> The source gets the same xattrs as the destination, so it carries hashes for its next copy, subject to the problem state (<a href="#rules">6.1</a>). If the source is mounted read-only or refuses the write, that's a logged skip, not an error. Setting an xattr changes a file's change time, not its modification time, so the skip rule isn't disturbed.</li>
+  <li><span class="tag c">Claude</span> Source and destination carry identical sets: the same salt, key-id, both hashes and the signature. That's what lets a later run compare them without reading data (<a href="#skip">5.12</a>).</li>
+  <li><span class="tag d">decided</span> The xattr names and encoding are set out in <a href="#xattrs">5.11.1</a>.</li>
+  <li><span class="tag c">Claude</span> Cost: the four digests together run at roughly 1 ms per MB per stream on Apple silicon. Two streams at HDD speed use about half a core; at SSD speed, about two cores. SHA-256 is now the slowest step, at about 2 GB/s.</li>
+  <li><span class="tag c">Claude</span> A Secure Enclave key can't sync through iCloud Keychain; it lives and dies with the Mac. Hashes signed on this Mac can still be checked anywhere with the public key, but only this Mac can sign. If the Mac is lost, existing signatures stay checkable and new ones need a new key-id.</li>
+</ol>
+
+<h4 id="xattrs">5.11.1 The xattrs</h4>
+<ol>
+  <li><span class="tag d">decided</span> One prefix on both platforms: <code>user.qrux.revfs</code>. Q first said "In both, use: <code>user.qrux</code>," then "change the prefix to user.qrux.revfs." Linux allows ordinary users to write xattrs only in the <code>user.</code> namespace, and macOS accepts any name, so one prefix works on both and nothing is renamed in a copy.</li>
+  <li><span class="tag d">decided</span> One xattr per field:
+    <div class="tablewrap"><table>
+    <thead><tr><th>Name</th><th>Holds</th><th>Encoding</th></tr></thead>
+    <tbody>
+    <tr><td><code>user.qrux.revfs.v</code></td><td>The format version. Written last (item 4).</td><td>a plain number, <code>1</code></td></tr>
+    <tr><td><code>user.qrux.revfs.salt</code></td><td>32 random bytes, new for each file</td><td>hex, 64 characters</td></tr>
+    <tr><td><code>user.qrux.revfs.sha256</code></td><td>SHA-256 of salt ‖ data</td><td>hex, 64 characters</td></tr>
+    <tr><td><code>user.qrux.revfs.blake3</code></td><td>BLAKE3 of salt ‖ data</td><td>hex, 64 characters</td></tr>
+    <tr><td><code>user.qrux.revfs.keyid</code></td><td>SHA-256 of the Secure Enclave key's public half</td><td>hex, 64 characters</td></tr>
+    <tr><td><code>user.qrux.revfs.sig</code></td><td>ECDSA P-256 signature over <code>sha256 ‖ blake3</code></td><td>hex</td></tr>
+    <tr><td><code>user.qrux.revfs.size</code></td><td>The file's size when it was hashed</td><td>decimal bytes, <code>31457280</code></td></tr>
+    <tr><td><code>user.qrux.revfs.mtime</code></td><td>The file's modification time when it was hashed</td><td>ISO 8601, UTC, nanoseconds: <code>2026-10-14T10:02:40.123456789Z</code></td></tr>
+    </tbody></table></div>
+  </li>
+  <li><span class="tag d">decided</span> Cryptographic values are always hex. Q: "always hex," then: "I mean for any kind of cryptographic value, it should always be stored as hex." Size and time are stored as what they are. Q: "size is size in bytes, and mtime is ISO 8601 timestamp." Hex is lowercase. <span class="tag c">Claude</span> The signature's form inside the hex (64 raw bytes as r ‖ s, or DER) is open.</li>
+  <li><span class="tag c">Claude</span> <code>v</code> is the commit marker. The OS sets xattrs one call at a time, so a crash partway through could leave a new salt beside an old hash, which would look valid and fail every check. So:
+    <ul>
+      <li>Writing: remove <code>v</code>, write the other seven, then write <code>v</code>.</li>
+      <li>Reading: no <code>v</code> means no hashes. Any other <code>user.qrux.revfs.*</code> fields are ignored.</li>
+      <li>A crash leaves either the old complete set or no set, never a mixed one. The next run writes a fresh set.</li>
+      <li>A <code>v</code> this build doesn't know means the same as no <code>v</code>: the set is skipped, not misread.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> Staleness: xattrs survive edits, and an app that saves in place keeps them. So <code>size</code> and <code>mtime</code> name the version of the file that was hashed. If either doesn't match the file as it is now, the set counts as absent: it isn't used by the skip rule (<a href="#skip">5.12</a>) or the integrity check (<a href="#integrity">5.14</a>), and the next copy replaces it.</li>
+  <li><span class="tag d">decided</span> The stored time always has full nanoseconds, and it's the same on both sides. When the file is on a filesystem with coarser times, the stored time is reduced to that filesystem's resolution before comparing. Q: "My times are always nano. You can round when it has to meet some other filesystem." HFS+ keeps whole seconds; APFS, ext4, xfs and btrfs keep nanoseconds.</li>
+  <li><span class="tag m">measure</span> Whether HFS+ drops the fraction or rounds to the nearest second. The comparison has to reduce a time the same way the filesystem does, or files near the half second come out stale. Claude believes it drops the fraction, without having checked. Code settles it by writing a known nanosecond time to an HFS+ file and reading it back.</li>
+  <li><span class="tag c">Claude</span> Without a Secure Enclave key (on Linux until a key source is chosen, or if <code>--no-sign</code> is added), <code>keyid</code> and <code>sig</code> are left out and the other six are written.</li>
+  <li><span class="tag c">Claude</span> The source and destination carry the same set (<a href="#hashes">5.11</a>), including the same <code>mtime</code>. The resolution rule in item 6 is what lets that work when one side is HFS+.</li>
+  <li><span class="tag c">Claude</span> The <code>user.qrux.revfs</code> prefix isn't specific to qclone, so qfrag (<a href="#qfrag">section 8</a>) reads and writes the same names.</li>
+</ol>
+
+<h3 id="skip">5.12 Skipping unchanged files</h3>
+<ol>
+  <li><span class="tag d">decided</span> When both sides carry hashes, a file is unchanged if size, modification time and hash all match; otherwise size and modification time, as in v5. Q: "If hashes exist, qclone uses them (size+mtime+hash, if not, fall back to size+mtime)."</li>
+  <li><span class="tag c">Claude</span> The hash comparison is a comparison of xattrs. It reads no file data.</li>
+  <li><span class="tag d">decided</span> A file skipped as unchanged gets nothing written to it. Hashing files already in place is qfrag's job. Q: "qfrag should do the preemptive hashing."</li>
+</ol>
+
+<h3 id="verify">5.13 Verify (<code>--verify</code>)</h3>
+<ol>
+  <li><span class="tag d">decided</span> Off by default; <code>--verify</code> turns it on. Q: "Gotta be 2, then." Without it, the destination's hashes certify the bytes qclone read. With it, they certify what's on the disk.</li>
+  <li><span class="tag c">Claude</span> With <code>--verify</code>: after a batch is flushed, it's read back past the OS cache, one batch behind the writer, so the drive's own cache has moved on. Each file is hashed, compared with its stream hash, and the xattrs are set from the read-back. On an SSD destination this costs little. On an HDD destination it shares the one head with the writes, so expect the copy to take about 1.6–2 times as long.</li>
+  <li><span class="tag o">open</span> What a verify mismatch does. It's a failed write, so presumably the file isn't installed and the error file says so, but this wasn't discussed.</li>
+</ol>
+
+<h3 id="integrity">5.14 Source integrity on read</h3>
+<ol>
+  <li><span class="tag d">decided</span> When a source file carries hashes from an earlier pass, the hash of what qclone reads from it is compared with the source's own xattr. Q: "Build it."</li>
+  <li><span class="tag d">decided</span> It does nothing yet. Q: "Just note that we can't use it yet, since most things won't have the xattrs until I've infected all my files with it."</li>
+  <li><span class="tag d">decided</span> A mismatch is written to a file on the host and shown in red in the window. Q: "write a file on host filesystem to complain. Have some kind of indicator in window that's got red text."</li>
+  <li><span class="tag c">Claude</span> The file sits beside the error file, named like it (<code>&lt;timestamp&gt;-qclone-mismatch.txt</code>, say), and is created only at the first mismatch. Paths go in the file, never to stdout, as in v5.</li>
+  <li><span class="tag o">open</span> What happens to the file itself: copy it anyway, marked; don't install it; or trip the source's problem state (<a href="#rules">6.1</a>). Q's "do something" wasn't narrowed beyond the complaint and the red line.</li>
+</ol>
+
+<h3 id="display">5.15 The display</h3>
+<ol>
+  <li><span class="tag d">decided</span> A red line counting hash mismatches, once there are any (<a href="#integrity">5.14</a>).</li>
+  <li><span class="tag c">Claude</span> With an HDD source: the phase (sweep, gentle return, grind), the bytes and ranges skipped so far, and the current skip size.</li>
+  <li><span class="tag c">Claude</span> With a buffer: how full RAM and scratch are, and what unit (subtree) is being read.</li>
+  <li><span class="tag c">Claude</span> With a Secure Enclave key: signatures per second, so a slow enclave is visible.</li>
+  <li><span class="tag c">Claude</span> The source and destination lines already show ops per second and the size of each op. On a spinner they say at a glance whether it's streaming or seeking.</li>
+  <li><span class="tag c">Claude</span> The display stays ASCII, as in v5.</li>
+</ol>
+
+<figure>
+<svg viewBox="0 0 720 168" role="img" aria-labelledby="f6t">
+<title id="f6t">A sketch of the new display lines, not a mockup. PHASE line: sweep, 41 ranges skipped, 2.3 GB, skip 64 MB. BUFFER line: RAM 9.8 of 17.1 GB, scratch 0 of 931 GB, reading a subtree. SIGN line: Secure Enclave, 140 signatures per second. MISMATCH line, in red: 3 source files don't match their hashes, see the mismatch file. Only the red mismatch line was asked for; the others are Claude's.</title>
+<rect x="6" y="6" width="708" height="156" rx="8" class="term"/>
+<text x="22" y="38" class="mono">PHASE    sweep   41 ranges skipped, 2.3 GB   skip 64 MB</text>
+<text x="22" y="66" class="mono">BUFFER   RAM 9.8 of 17.1 GB   scratch 0 of 931 GB   unit: Photos/2019/</text>
+<text x="22" y="94" class="mono">SIGN     Secure Enclave   140 signatures/s</text>
+<text x="22" y="122" class="mono-bad">MISMATCH 3 source files don't match their hashes: see the mismatch file</text>
+<text x="22" y="150" class="mono-muted">(numbers made up)</text>
+</svg>
+<figcaption>Figure 6. New lines on the screen. Only the red mismatch line was asked for. The wording of all four is open.</figcaption>
+</figure>
+
+<h3 id="linux">5.16 Linux</h3>
+<ol>
+  <li><span class="tag d">decided</span> Linux is a v6 target. Code builds and tests both platforms. Q: "1." (Option 1 was "in v6".)</li>
+  <li><span class="tag c">Claude</span> The Linux side of each platform seam:
+    <ul>
+      <li>Disk counters: <code>/sys/block/&lt;dev&gt;/stat</code>, the same shape as the IOKit statistics.</li>
+      <li>Profile: <code>/sys/block/&lt;dev&gt;/queue/rotational</code> (1 spinning, 0 not). <code>lsblk -d -o NAME,ROTA</code> shows the same bit.</li>
+      <li>Largest read in one command: <code>/sys/block/&lt;dev&gt;/queue/max_sectors_kb</code>, in place of v5's IOKit lookup.</li>
+      <li>Extents: the <code>FIEMAP</code> ioctl.</li>
+      <li>Bypassing the cache: <code>O_DIRECT</code> or <code>posix_fadvise</code>, in place of <code>F_NOCACHE</code>.</li>
+      <li>Preallocation: <code>fallocate</code>.</li>
+      <li>Error-recovery cap and drive health: <code>smartctl</code>, which on Linux usually reaches the drive.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> The rotational bit is the driver's opinion, not a measurement. USB bridges and some RAID controllers report 1 for everything, and virtual machines report whatever their host says. Hence the override (<a href="#profiles">5.1</a>).</li>
+  <li><span class="tag c">Claude</span> On Linux there's no Secure Enclave. <span class="tag o">open</span> Which key signs there (a TPM, a key file, or no signed hash).</li>
+</ol>
+
+<h2 id="rules">6. Rules that cut across everything</h2>
+<ol>
+  <li id="problemstate"><span class="tag d">decided</span> Never write to a disk that has a problem, and be quick to decide that it has one. Q: "Never write to a drive that's got a problem. And we should be aggressive about when we think there might be one."
+    <br><span class="tag c">Claude</span> A disk enters the problem state, for the rest of the run, on any of: a read error; the disk's own error or retry counters moving (devstat reads them already); a read past the stall line; skip-ahead firing even once; SMART pending sectors above zero, if SMART can be reached; or <code>--rescue</code> on the command line. Nothing takes a disk out of the state. In the state, qclone writes nothing to that disk: no xattrs, no tags, no ERC setting.</li>
+  <li><span class="tag d">decided</span> The destination is optimized at the source's expense whenever the two conflict (<a href="#goal">section 2</a>).</li>
+  <li><span class="tag d">decided</span> A crash or power cut leaves everything recoverable and resumable, as in v5 (<a href="#dest">5.8</a>).</li>
+  <li><span class="tag c">Claude</span> No file names or paths on stdout, as in v5. They go to the error file and the mismatch file.</li>
+  <li><span class="tag c">Claude</span> Every existing v5 test still passes, with the SSD profile on both sides.</li>
+</ol>
+
+<h2 id="flags">7. Flags</h2>
+<p>New flags. All the names are open; the behavior each one controls is set out above.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Flag</th><th>What it does</th><th>Default</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td><code>--survey</code></td><td>Report extents, gaps and order; copy nothing (<a href="#survey">5.2</a>)</td><td>off</td><td><span class="tag d">decided</span></td></tr>
+<tr><td><code>--layout finder|unix</code></td><td>The destination's order (<a href="#layout">5.9</a>)</td><td>from the destination's filesystem</td><td><span class="tag d">decided</span></td></tr>
+<tr><td><code>--buffer SIZE</code></td><td>RAM for the reorder buffer and the plan (<a href="#buffer">5.4</a>)</td><td>macOS: the smaller of free and half of available</td><td><span class="tag d">decided</span></td></tr>
+<tr><td><code>--scratch PATH</code></td><td>A spare SSD for overflow (<a href="#buffer">5.4</a>)</td><td>none</td><td><span class="tag d">decided</span></td></tr>
+<tr><td><code>--verify</code></td><td>Read back and hash what was written (<a href="#verify">5.13</a>)</td><td>off</td><td><span class="tag d">decided</span></td></tr>
+<tr><td><code>--medium-src</code>, <code>--medium-dst</code></td><td>Override a disk's profile (<a href="#profiles">5.1</a>)</td><td>from the disk</td><td><span class="tag c">Claude</span></td></tr>
+<tr><td><code>--no-sign</code></td><td>Salted hashes only, no Touch ID</td><td>off</td><td><span class="tag o">open</span> not discussed</td></tr>
+</tbody></table></div>
+
+<h2 id="qfrag">8. qfrag (a separate tool, noted here only)</h2>
+<ol>
+  <li><span class="tag d">decided</span> A separate tool, <code>qfrag</code>, with its own spec later. Q: "yes, separate tool is fine."</li>
+  <li><span class="tag d">decided</span> Mainly for HFS+. It refuses to run on APFS. Q: "targeted mainly for HFS+, won't run on an APFS volume."</li>
+  <li><span class="tag c">Claude</span> On Linux (delegated, "You decide"): ext4, xfs and btrfs, each through its own in-place mover (<code>e4defrag</code>, <code>xfs_fsr</code>, <code>btrfs filesystem defragment</code>). btrfs gets a warning about reflinks and snapshots first. Other filesystems get a map only.</li>
+  <li><span class="tag d">decided</span> qfrag does the preemptive hashing of files already in place, which is the fast way to make <a href="#integrity">5.14</a> useful. Q: "Another nice use of the grid."</li>
+  <li><span class="tag c">Claude</span> v6's only obligation to qfrag: the survey and extent code (<a href="#survey">5.2</a>) and the hashing code (<a href="#hashes">5.11</a>) are packages qfrag can use.</li>
+</ol>
+
+<h2 id="build">9. Build order and measurements first</h2>
+<ol>
+  <li><span class="tag c">Claude</span> Copying xattrs (<a href="#hashes">5.11</a>), since the hashes and tags depend on it.</li>
+  <li><span class="tag m">measure</span> <code>--survey</code> (<a href="#survey">5.2</a>), run on one of Q's spinning disks. Report extents per file, the gap histogram and how far S is from LBA order.</li>
+  <li><span class="tag m">measure</span> The Secure Enclave's signing rate (<a href="#hashes">5.11</a>). Report it before choosing per-file signing or per-batch signing.</li>
+  <li><span class="tag c">Claude</span> Then the destination side (layout, skeleton, tag, batched flushes), since Q's next run is ssd → hdd and needs only that side.</li>
+  <li><span class="tag c">Claude</span> Then the HDD source side (elevator, skip-ahead, phases, buffer, scratch), and Linux alongside.</li>
+  <li><span class="tag c">Claude</span> A simulated spinning disk for the tests, in the spirit of <code>--simulate bridged</code>: one actuator, a seek cost that grows with distance, a rotation cost, and optional weak sectors that stall the whole queue. Without it, nothing in sections 5.5–5.8 can be tested.</li>
+</ol>
+
+<h2 id="open">10. Open questions</h2>
+<ol>
+  <li><strong>Q's drives are behind a RAID enclosure.</strong> Q: "My drives happen to be in a owc raid TB4 enclosure." If a set of drives is presented as one RAID volume, then the profile, the LBAs, the extent map and the ERC setting all describe the RAID's virtual disk, not a spindle. LBA order on a striped volume isn't head order on any one drive. Which disks are in a RAID set, and how they're presented, isn't known. Claude believes, without checking, that this kind of enclosure puts bays behind a PCIe SATA controller. That would also fit v5's real-drive screen, which showed SATA and a 64K split no limit explained.</li>
+  <li>Which drives, how full, what filesystem. Q: "No idea." The ssd → hdd destination is "hfs+, prob." Connection and whether it holds an older copy are unknown.</li>
+  <li>The sliding window over S (<a href="#buffer">5.4</a>), proposed by Claude and not confirmed. The subtree rule is what's decided.</li>
+  <li>Spin or seek per gap, and its measured threshold (<a href="#elevator">5.5</a>).</li>
+  <li>Chunk size on an HDD source, and whether the OS cache stays on for its reads (<a href="#elevator">5.5</a>).</li>
+  <li>The stall line's exact number on an HDD source (<a href="#stall">5.6</a>).</li>
+  <li>Whether qclone sets the ERC cap itself or leaves it as a step before the run (<a href="#stall">5.6</a>).</li>
+  <li>The batch size for flushes (<a href="#dest">5.8</a>).</li>
+  <li>The RAM default on Linux (<a href="#buffer">5.4</a>).</li>
+  <li>The yellow tag's equivalent on Linux (<a href="#skeleton">5.10</a>).</li>
+  <li>How HFS+ reduces a nanosecond time to whole seconds, by dropping the fraction or by rounding; Code measures it (<a href="#xattrs">5.11.1</a>).</li>
+  <li>The signature's form inside its hex: raw r ‖ s or DER (<a href="#xattrs">5.11.1</a>).</li>
+  <li>One signature per file over both hashes: Claude's call, after Q asked why it mattered (<a href="#hashes">5.11</a>).</li>
+  <li>Which key signs on Linux (<a href="#linux">5.16</a>).</li>
+  <li>What a verify mismatch does (<a href="#verify">5.13</a>).</li>
+  <li>What happens to a source file whose hash doesn't match (<a href="#integrity">5.14</a>).</li>
+  <li>The specific triggers for the problem state: Claude's list, under Q's "aggressive" (<a href="#rules">6.1</a>).</li>
+  <li>The wording of the new display lines (<a href="#display">5.15</a>).</li>
+  <li>All new flag names, and whether there's a <code>--no-sign</code> (<a href="#flags">section 7</a>).</li>
+  <li>Where specs and as-builts live. The repo's as-builts are in its own <code>docs/built</code>, and its <code>_docs</code> link points at the project folder, which has no <code>built</code> folder. This spec is in the project folder's <code>docs/spec</code>. Not a design question, but someone should line the two up.</li>
+</ol>
+
+<h2 id="decisions">11. Decisions so far</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Decision</th><th>Q's reason, in his words</th></tr></thead>
+<tbody>
+<tr><td>Profiles per disk, source and destination separately</td><td>"you need to separate SOURCE from DESTINATION; that totally affects how it's going to work."</td></tr>
+<tr><td>Four scenarios, each with its own goal</td><td>See <a href="#goal">section 2</a>.</td></tr>
+<tr><td>The destination wins conflicts</td><td>"both preferring to hurt the source so dest can get optimized"</td></tr>
+<tr><td>ssd → hdd writes in sorted order</td><td>"Absolutely sorted. The seeking around on the SSD won't cost anything."</td></tr>
+<tr><td>hdd → ssd reads flat out</td><td>"read as fast as the disk can go, and write whatever to the SSD"</td></tr>
+<tr><td>RAM budget is a flag, default the smaller of free and half of available</td><td>"Let user config with switch." / "On macOS, take the lesser of free or available/2."</td></tr>
+<tr><td>A scratch SSD as overflow</td><td>"a spare SSD ... which can be used as a reordering scratch drive (to help solve the hdd→hdd case)"</td></tr>
+<tr><td>Fill by subtree, descending until it fits</td><td>"if whole tree can't be built (in the spare capacity, RAM 1st, then SSD), DFS descend until it can."</td></tr>
+<tr><td>Keep metadata in RAM or scratch</td><td>"maybe RAM/SSD should be holding as much metadata as possible."</td></tr>
+<tr><td>A stall on a spinning source is skipped and returned to last</td><td>"bad-sector found, mark it, don't go back until everything else is done."</td></tr>
+<tr><td>Never on the destination</td><td>"certainly don't use it if it's the destination."</td></tr>
+<tr><td>Try settings that make the drive answer sooner</td><td>"if there are options to be tried which makes the thing more responsive, try them."</td></tr>
+<tr><td>Three phases in one run</td><td>"Combine 3, then 1."</td></tr>
+<tr><td>One-way elevator, flippable</td><td>"one way for now. Flippable later."</td></tr>
+<tr><td>Batched flushes</td><td>"I want it to 'appear fast', and if it fails (power out, whatever), then make it recoverable and resumable."</td></tr>
+<tr><td>Layout is a flag, with a default from the destination's filesystem</td><td>"it needs to be a command line option." / "based on dest filesystem, choose those defaults"</td></tr>
+<tr><td>Sort by name</td><td>"this is what keeps subsequent hdd → hdd transfers same"</td></tr>
+<tr><td><code>finder</code> layout serves arrowing in Finder and QuickLook</td><td>"Whatever gives me that, is the shape I want on disk."</td></tr>
+<tr><td><code>unix</code> layout interleaves</td><td>"interleave"</td></tr>
+<tr><td>Directory skeleton first, tagged</td><td>"skel-first, with the proviso we can do the xattr tagging."</td></tr>
+<tr><td>A yellow tag, not Finder's busy date</td><td>"I hate that finder doesn't let me open."</td></tr>
+<tr><td>No exFAT support</td><td>"IDC if it makes a mess; I'm not using it."</td></tr>
+<tr><td>Salted and signed hashes, per-file salt, key in the Secure Enclave</td><td>"This way, the hashes can't be forged by making a new file."</td></tr>
+<tr><td>Signature, not a keyed hash</td><td>"A if possible."</td></tr>
+<tr><td>No MD5</td><td>"Skip md5; too slow."</td></tr>
+<tr><td>xattr prefix <code>user.qrux.revfs</code>, on both platforms</td><td>"In both, use: <code>user.qrux</code>." / "change the prefix to user.qrux.revfs."</td></tr>
+<tr><td>Cryptographic values in hex</td><td>"I mean for any kind of cryptographic value, it should always be stored as hex."</td></tr>
+<tr><td>Size in bytes, time in ISO 8601</td><td>"size is size in bytes, and mtime is ISO 8601 timestamp."</td></tr>
+<tr><td>Times stored in nanoseconds, reduced only to meet a coarser filesystem</td><td>"My times are always nano. You can round when it has to meet some other filesystem."</td></tr>
+<tr><td>Hashes go on the source too, never on a disk with a problem</td><td>"Never write to a drive that's got a problem. And we should be aggressive about when we think there might be one."</td></tr>
+<tr><td>Hashes join the skip rule when present</td><td>"size+mtime+hash, if not, fall back to size+mtime"</td></tr>
+<tr><td>Verify off by default</td><td>"Gotta be 2, then."</td></tr>
+<tr><td>Source integrity on read, dormant for now</td><td>"Build it. Just note that we can't use it yet"</td></tr>
+<tr><td>A mismatch goes to a file and a red line</td><td>"write a file on host filesystem to complain. Have some kind of indicator in window that's got red text."</td></tr>
+<tr><td>Measure the Secure Enclave's signing rate</td><td>"Measure this."</td></tr>
+<tr><td><code>--survey</code> in the tool</td><td>"build it as part of the tool."</td></tr>
+<tr><td>Linux in v6</td><td>"1"</td></tr>
+<tr><td>qfrag separate, HFS+ first, refuses APFS, does preemptive hashing</td><td>"yes, separate tool is fine. targeted mainly for HFS+, won't run on an APFS volume." / "qfrag should do the preemptive hashing."</td></tr>
+</tbody></table></div>
+
+</main>
+</body>
+</html>
