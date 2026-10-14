@@ -406,10 +406,23 @@ func TestRateColLinesUp(t *testing.T) {
 }
 
 func TestKB(t *testing.T) {
-	cases := map[int64]string{0: "0 kB", 300: "1 kB", 262_144: "262 kB", 2_880_000: "2,880 kB", 1_880_000_000: "1,880,000 kB"}
+	cases := map[int64]string{0: "0 kB", 300: "1 kB", 262_144: "256 kB", 2_880_000: "2,813 kB", 1_880_000_000: "1,835,938 kB"}
 	for n, want := range cases {
 		if got := KB(n); got != want {
 			t.Errorf("KB(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestBinSize(t *testing.T) {
+	cases := map[int64]string{
+		0: "0 kB", 300: "0.3 kB", 3_000: "2.9 kB", 262_144: "256 kB", 1_048_000: "1023 kB", 1_048_575: "1.0 MB",
+		25_000_000: "24 MB", 384 << 20: "384 MB", 3_400_000_000: "3.2 GB", 1_880_000_000: "1.8 GB", 10_700_000_000: "10 GB",
+		4_000_000_000_000: "3.6 TB",
+	}
+	for n, want := range cases {
+		if got := BinSize(n); got != want {
+			t.Errorf("BinSize(%d) = %q, want %q", n, got, want)
 		}
 	}
 }
@@ -455,20 +468,20 @@ func TestFileListColumnsLineUp(t *testing.T) {
 		if strings.Contains(l, "c.bin") {
 			big = stripANSI(l)
 		}
-		of := strings.Index(l, " kB remaining")
+		of := strings.Index(l, " kB / ")
 		ofs = append(ofs, of)
 		if i := strings.Index(l, "/s"); i > 0 {
 			dots = append(dots, i-strings.LastIndex(l[:i], "."))
 		}
 		if dots != nil && len(ofs) > 1 && of != ofs[0] {
-			t.Errorf("\" kB remaining\" at column %d, want %d like the first row:\n%s", of, ofs[0], l)
+			t.Errorf("\" kB / \" at column %d, want %d like the first row:\n%s", of, ofs[0], l)
 		}
 	}
 	if len(ofs) != 4 {
 		t.Fatalf("found %d file rows", len(ofs))
 	}
-	if !strings.Contains(big, " 860,000 kB remaining ") || strings.Contains(big, " of ") {
-		t.Errorf("c.bin should show what it has left to copy, 860,000 kB, not done of total: %q", big)
+	if !strings.Contains(big, " 839,844 kB / 1.8 GB ") || strings.Contains(big, " of ") {
+		t.Errorf("c.bin should show what it has left to copy over its size, 839,844 kB / 1.8 GB: %q", big)
 	}
 	for _, d := range dots {
 		if d != dots[0] {

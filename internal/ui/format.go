@@ -9,7 +9,9 @@ import (
 	"unicode/utf8"
 )
 
-// Sizes and rates are decimal (kB, MB, GB), as Finder and drive makers use.
+// Sizes and rates are decimal (kB, MB, GB), as Finder and drive makers use,
+// except in the file list, whose sizes are in units of 1,024 bytes, written
+// kB, MB, GB as Q asked (KB, BinSize).
 
 // Bytes formats a byte count: 999 B, 1.2 kB, 34.5 MB, 1.23 GB.
 func Bytes(n int64) string {
@@ -211,15 +213,34 @@ func RateCol(bps float64) string {
 	return fmt.Sprintf("%.1f%s", v, units[i])
 }
 
-// KB formats a byte count in kB (1,000 bytes) with thousands commas, so a
+// KB formats a byte count in kB of 1,024 bytes with thousands commas, so a
 // right-aligned column of sizes lines up digit for digit whatever their size.
 // A positive count shows as at least 1 kB.
 func KB(n int64) string {
-	k := (n + 500) / 1000
+	k := (n + 512) / 1024
 	if n > 0 && k == 0 {
 		k = 1
 	}
 	return Count(k) + " kB"
+}
+
+// BinSize is a size in units of 1,024 bytes, written kB, MB, GB, TB, the way
+// ls -h shows one: a decimal under 10, the whole number above ("3.1 GB",
+// "24 MB", "384 MB"). Under 1 kB still shows in kB.
+func BinSize(n int64) string {
+	if n <= 0 {
+		return "0 kB"
+	}
+	units := []string{"kB", "MB", "GB", "TB", "PB"}
+	v, i := float64(n)/1024, 0
+	for v >= 1023.5 && i < len(units)-1 { // 1023.5 would print as 1024
+		v /= 1024
+		i++
+	}
+	if v < 9.95 {
+		return fmt.Sprintf("%.1f %s", v, units[i])
+	}
+	return fmt.Sprintf("%.0f %s", v, units[i])
 }
 
 // FitPath shortens a path to n columns. The file name gives way first: its

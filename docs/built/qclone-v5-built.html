@@ -199,9 +199,12 @@ not "waiting for work".</p>
   <li><b>Each file's bar</b> is drawn in dashes, <code>[-------&gt;....]</code>, as Q asked; the TOTAL bar keeps
       <code>#</code>. Q's example came through as em dashes and an arrow (likely the keyboard's autocorrect); the display stays
       ASCII, which the frame tests check.</li>
-  <li><b>Each file's bytes</b> show what it has left to copy, "860,000&nbsp;kB remaining", as Q asked, where they showed
-      "1,020,000&nbsp;kB of 1,880,000&nbsp;kB". That's the number the slow lane picks files by (fewest bytes left first), so the
-      lane's choices can be read off the list. The TOTAL line still shows done of total.</li>
+  <li><b>Each file's bytes</b> show what it has left to copy over its size, "839,844&nbsp;kB / 1.8&nbsp;GB", as Q asked,
+      where they showed done of total ("1,020,000&nbsp;kB of 1,880,000&nbsp;kB"). What's left is the number the slow lane picks
+      files by (fewest bytes left first), so the lane's choices can be read off the list. Q asked for the size in units of 1,024
+      written kB, MB, GB, to two significant digits ("3.1"); it's shown as <code>ls -h</code> shows sizes, a decimal under 10 and
+      the whole number above ("3.2&nbsp;GB", "24&nbsp;MB", "384&nbsp;MB"), so 384 doesn't round to 380. The kB left are in units of
+      1,024 too, so the two numbers in the column agree. The TOTAL line still shows done of total, in decimal units.</li>
   <li><b>The speed chart</b> (and the reads strip beneath it) fills a cell with <code>|</code>, as Q asked, where it used
       <code>#</code>; <code>.</code> and <code>:</code> still mark a third and two thirds.</li>
   <li><b>The summary</b> at the end adds "(one command each)" after the chunk when it came from the disk, and the probes: "17,342
