@@ -196,6 +196,9 @@ not "waiting for work".</p>
       up the line.</li>
   <li><b>SOURCE</b>'s disk line gives the size of each op: "read 3.90 MB/s, 61 ops/s of 64K". It should match the chunk. If it's
       smaller, something below split the reads and IOKit didn't say so.</li>
+  <li><b>Each file's bar</b> is drawn in dashes, <code>[-------&gt;....]</code>, as Q asked; the TOTAL bar keeps
+      <code>#</code>. Q's example came through as em dashes and an arrow (likely the keyboard's autocorrect); the display stays
+      ASCII, which the frame tests check.</li>
   <li><b>The summary</b> at the end adds "(one command each)" after the chunk when it came from the disk, and the probes: "17,342
       probes of slow regions, 3 came back fresh".</li>
 </ul>

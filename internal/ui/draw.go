@@ -67,8 +67,9 @@ func (l *line) right(st style, s string, to int) *line {
 
 func (l *line) String() string { return l.b.String() }
 
-// bar draws an ASCII progress bar: [##########>.........]
-func bar(l *line, width int, frac float64, fill style) {
+// bar draws an ASCII progress bar of body characters: [##########>.........]
+// for the total, [---------->.........] for each file.
+func bar(l *line, width int, frac float64, fill style, body string) {
 	if width < 3 {
 		return
 	}
@@ -82,9 +83,9 @@ func bar(l *line, width int, frac float64, fill style) {
 	n := int(frac * float64(inner))
 	l.add(gray, "[")
 	if frac >= 1 {
-		l.add(fill, strings.Repeat("#", inner))
+		l.add(fill, strings.Repeat(body, inner))
 	} else {
-		l.add(fill, strings.Repeat("#", n))
+		l.add(fill, strings.Repeat(body, n))
 		l.add(fill, ">")
 		if rest := inner - n - 1; rest > 0 {
 			l.add(gray, strings.Repeat(".", rest))

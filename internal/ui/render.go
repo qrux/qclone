@@ -206,7 +206,7 @@ func (r *renderer) total() []*line {
 	if s.FilesFailed > 0 {
 		fill = byellow
 	}
-	bar(l, r.W-labelW-tail, frac, fill)
+	bar(l, r.W-labelW-tail, frac, fill, "#")
 	l.add(bold, fmt.Sprintf("  %6s", Percent(frac)))
 	if eta != "" {
 		l.add(plain, "  ").add(plain, eta)
@@ -789,7 +789,7 @@ func (r *renderer) files(room int) []*line {
 	}
 	for _, w := range rows {
 		l := r.nl().add(plain, "  ")
-		bar(l, barW, w.frac, w.fill)
+		bar(l, barW, w.frac, w.fill, "-")
 		l.add(w.name, fmt.Sprintf(" %6s  ", Percent(w.frac)))
 		l.add(w.rateSt, fmt.Sprintf("%*s", wRate, w.rate))
 		l.add(gray, fmt.Sprintf("  %*s of %*s  ", wDone, w.done, wTotal, w.total))

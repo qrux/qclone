@@ -503,3 +503,25 @@ func TestFillAndProbesShown(t *testing.T) {
 		t.Errorf("summary lacks the probes:\n%s", sum)
 	}
 }
+
+// Each file's bar is drawn in dashes, [------>....]; the TOTAL bar keeps #.
+func TestFileBarsAreDashes(t *testing.T) {
+	s := fakeSnapshot(time.Now())
+	lines := Render(Frame{W: 120, H: 50, Sources: []string{"/Volumes/Old/photos"}, Dst: "/Users/q/rescue"}, s, NewHistory(s.Start))
+	var total, file string
+	for _, l := range lines {
+		v := stripANSI(l)
+		switch {
+		case strings.Contains(v, " TOTAL "):
+			total = v
+		case strings.Contains(v, "an-old-tape"):
+			file = v
+		}
+	}
+	if !strings.Contains(total, "[#") || !strings.Contains(total, "#>") {
+		t.Errorf("TOTAL bar isn't drawn in #: %q", total)
+	}
+	if !strings.Contains(file, "[-") || !strings.Contains(file, "->.") || strings.Contains(file, "#") {
+		t.Errorf("file bar isn't drawn in dashes: %q", file)
+	}
+}
