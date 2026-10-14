@@ -500,7 +500,7 @@ func TestFillAndProbesShown(t *testing.T) {
 	now := time.Now()
 	s := fakeSnapshot(now)
 	s.InFly, s.InTry, s.InSlow, s.InProbe, s.Reading, s.Chunk = 0, 0, 24, 8, 32, 64<<10
-	s.Filling, s.Reserve = true, 8
+	s.Filling, s.Reserve, s.Quarantined = true, 8, 12023
 	s.Sweep, s.SweepDone, s.SweepOf, s.Probed, s.ProbedFresh = 2, 5290, 12900, 17_342, 3
 	s.Devices[0].Rates = rates(61*65536, 0, 61, 520*time.Millisecond, 31.6)
 	h := NewHistory(s.Start)
@@ -510,6 +510,7 @@ func TestFillAndProbesShown(t *testing.T) {
 	joined := stripANSI(strings.Join(lines, "\n"))
 	for _, want := range []string{
 		"24 slow + 8 probing x 64K",
+		"12,023 regions quarantined",
 		"SLOW   filling the queue: everything's been tried and nothing is fresh; probes first on 8 slots",
 		"PROBES 8 out   pass 2: 41.0% of 12,900 slow regions   17,342 probed, 3 fresh",
 		"61 ops/s of 64K",

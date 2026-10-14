@@ -251,3 +251,52 @@ func TestSlowLaneCantWinByStarvingTries(t *testing.T) {
 		t.Errorf("R %d -> %d kept (%+.0f%%); the drive's total can't grow, so it should have stayed at 4", d.From, d.To, d.Gain*100)
 	}
 }
+
+// A drive that cuts reads into 64 KiB commands without saying so (as the
+// real one v5 ran on did): the chunk starts at 256 KiB, the disk's counters
+// show four ops a read, and it shrinks to 64 KiB. A drive that doesn't cut
+// reads up keeps 256 KiB.
+func TestSplitMeasured(t *testing.T) {
+	quiet := sim.Bridged()
+	quiet.Unpublished = true
+	for _, c := range []struct {
+		name string
+		p    sim.Profile
+		want int
+		how  string
+	}{
+		{"cut into 64K, unpublished", quiet, 64 << 10, "measured"},
+		{"not cut up", sim.Degraded(), 256 << 10, "default"},
+	} {
+		base := t.TempDir()
+		src := filepath.Join(base, "s")
+		var specs []spec
+		for i := 0; i < 12; i++ {
+			specs = append(specs, spec{fmt.Sprintf("old/%02d.bin", i), 16 << 16, 0})
+		}
+		makeTree(t, src, specs)
+		o := opts(filepath.Join(base, "e.txt"))
+		o.Chunk, o.Sim = 0, sim.NewDevice(c.p)
+		var mu sync.Mutex
+		var first Snapshot
+		var shrunk time.Duration
+		dst := filepath.Join(base, "d")
+		t0 := time.Now()
+		e := runPolled(t, []string{src + "/", dst}, o, nil, func(at time.Time, s Snapshot) {
+			mu.Lock()
+			defer mu.Unlock()
+			if first.Chunk == 0 {
+				first = s
+			}
+			if shrunk == 0 && s.Chunk < first.Chunk {
+				shrunk = at.Sub(t0)
+			}
+		})
+		checkRun(t, e, 12, src, dst)
+		s := e.Snapshot()
+		t.Logf("%s: chunk %dK (%s) at first, %dK (%s) at the end, shrunk at %v", c.name, first.Chunk>>10, first.ChunkHow, s.Chunk>>10, s.ChunkHow, shrunk.Round(time.Millisecond))
+		if first.Chunk != 256<<10 || s.Chunk != c.want || s.ChunkHow != c.how {
+			t.Errorf("%s: chunk %d (%s) at first, %d (%s) at the end; want 256K, then %d (%s)", c.name, first.Chunk, first.ChunkHow, s.Chunk, s.ChunkHow, c.want, c.how)
+		}
+	}
+}

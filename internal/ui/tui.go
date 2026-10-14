@@ -199,8 +199,11 @@ func Summary(s copier.Snapshot) []string {
 		l2 += fmt.Sprintf(" and a slow lane of %d", s.SlowTuner.Readers)
 	}
 	l2 += ", x " + Chunk(s.Chunk)
-	if s.ChunkHow == "disk" {
+	switch s.ChunkHow {
+	case "disk":
 		l2 += " (one command each)"
+	case "measured":
+		l2 += " (one command each, measured)"
 	}
 	l2 += ", " + queueText(s)
 	if changes := st.Changes + s.SlowTuner.Changes; st.Mode == "fixed" {

@@ -93,7 +93,10 @@ free. So a big file is read by several readers at once, and small files are
 copied side by side. A chunk is the largest read the source disk takes in one
 command (macOS cuts bigger reads into several; an enclosure's bridge may take
 as little as 64 KiB), at most 256 KiB, so each read is one command to the
-drive. `--chunk` sets it.
+drive. Not every disk says what it takes, so qclone also checks its own reads
+against the disk's counters every 2 seconds: when the disk counts half again
+as many ops as qclone made reads, and the same bytes, the reads are being cut
+up, and the chunk shrinks to the size of the ops. `--chunk` sets it.
 
 Each 32 MiB of a file is a **region**, judged on its own by its reads. A read
 of a healthy SSD takes about a millisecond; old data on a degraded one takes
@@ -237,7 +240,8 @@ and paths are never written to stdout, so a log of a run holds none.
     --no-lanes       read every region alike, files in order, --readers at a
                      time with one read each (rclone's way, to compare)
     --chunk SIZE     bytes per read, e.g. 64K, 4M (default: the largest read the
-                     source disk takes in one command, at most 256K)
+                     source disk takes in one command, at most 256K; measured
+                     from the disk's counters when it doesn't say)
     --order ORDER    hash (default), dfs or dirent: the order files go in
     --fixed          don't tune: keep --readers and --slow-lane as given
     --errors FILE    where errors go (default: <timestamp>-qclone-errors.txt here)

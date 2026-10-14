@@ -47,6 +47,7 @@ type Profile struct {
 	FailDelay time.Duration // how long a read that hits one takes to fail
 
 	MaxTransfer int64 // the most bytes one command carries; a read is cut into commands this size (0: one command)
+	Unpublished bool  // MaxTransfer isn't reported (Info.MaxRead is 0), as on the real drive v5 ran on
 	Slots       int   // commands the drive works on at once; the rest wait in the host's queue (0: no limit)
 	Apart       bool  // old and fresh data have bandwidth of their own inside the drive
 }
@@ -250,7 +251,14 @@ func (d *Device) ReadAt(key string, size int64, f io.ReaderAt, buf []byte, off i
 
 // Info implements devstat.Source.
 func (d *Device) Info() devstat.Info {
-	return devstat.Info{Name: "sim0", Model: "simulated degraded SSD", Interconnect: "simulated", Medium: "Solid State", MaxRead: d.p.MaxTransfer, Simulated: true}
+	return devstat.Info{Name: "sim0", Model: "simulated degraded SSD", Interconnect: "simulated", Medium: "Solid State", MaxRead: d.maxRead(), Simulated: true}
+}
+
+func (d *Device) maxRead() int64 {
+	if d.p.Unpublished {
+		return 0
+	}
+	return d.p.MaxTransfer
 }
 
 // Stats implements devstat.Source.

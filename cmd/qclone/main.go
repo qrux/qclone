@@ -53,7 +53,8 @@ case they read fast now; slow reads never take those slots from them.
                        time with one read each (rclone's way, to compare)
       --chunk SIZE     bytes per read, e.g. 64K, 4M (default: the largest read
                        the source disk takes in one command, at most 256K, so
-                       one read is one command)
+                       one read is one command; when the disk doesn't say,
+                       its own counters show it, and the chunk shrinks to fit)
       --order ORDER    hash (default): by a hash of each path, among the next 1,024
                        files found, to mix old and new data; dfs: depth first,
                        names sorted; dirent: depth first, as the disk lists them

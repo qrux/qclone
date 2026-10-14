@@ -151,7 +151,7 @@ type Snapshot struct {
 	Probed, ProbedFresh                              int64        // probes finished, and of those, the ones that came back fresh
 	Sweep                                            int          // the probes' current pass over the slow regions, from 1 (0: no probe yet)
 	SweepDone, SweepOf                               int          // slow regions judged again this pass, of all of them
-	ChunkHow                                         string       // "set", "disk" (the disk's largest read, or 256 KiB if it takes more), or "default" (no limit known)
+	ChunkHow                                         string       // "set", "disk" (the disk's largest read, or 256 KiB if it takes more), "measured" (the disk's counters showed reads cut up: measureSplit), or "default" (no limit known)
 	Reading                                          int          // reads in flight now
 	Stuck, PeakStuck                                 int          // reads in flight over StuckAfter (or in the slow lane), now and at most
 	Quarantined                                      int          // slow regions with chunks waiting
@@ -289,7 +289,11 @@ type Engine struct {
 	peakStuck  atomic.Int64
 	quarantine atomic.Int64  // slow regions with chunks waiting
 	filling    atomic.Bool   // everything explored and nothing fresh: slow work fills the queue, probes first on the reserve
-	chunkHow   string        // where the chunk size came from (Snapshot.ChunkHow)
+	chunk      atomic.Int64  // bytes per read now: Options.Chunk, the disk's largest read, or measured (measureSplit)
+	chunkHow   atomic.Value  // string: where the chunk size came from (Snapshot.ChunkHow)
+	readCalls  atomic.Int64  // reads of the source qclone has made (every readAt), and their bytes,
+	readCallB  atomic.Int64  // for measureSplit to set against the disk's own counts
+	split      splitSample   // measureSplit's last sample (the control loop's own)
 	probed     atomic.Int64  // probes finished
 	probeFresh atomic.Int64  // of those, the ones that came back fresh
 	sweepFrom  atomic.Int64  // when the probes' current pass began (nanos from start + 1); 0: no probe yet
@@ -400,9 +404,12 @@ func New(p *plan.Plan, opt Options) *Engine {
 	e.openDevices()
 	switch {
 	case opt.Chunk > 0:
-		e.chunkHow = "set"
+		e.chunk.Store(int64(opt.Chunk))
+		e.chunkHow.Store("set")
 	default:
-		e.opt.Chunk, e.chunkHow = e.commandChunk()
+		c, how := e.commandChunk()
+		e.chunk.Store(int64(c))
+		e.chunkHow.Store(how)
 	}
 	return e
 }
@@ -424,6 +431,58 @@ func (e *Engine) commandChunk() (int, string) {
 		return defaultChunk, "default"
 	}
 	return int(min(max(most&^(4<<10-1), 16<<10), defaultChunk)), "disk"
+}
+
+// splitSample is the counters measureSplit compares, at one moment.
+type splitSample struct {
+	at           time.Time
+	disk         devstat.Stats
+	calls, bytes int64
+}
+
+const (
+	splitWindow = 2 * time.Second // what measureSplit measures over
+	splitReads  = 16              // the fewest of qclone's reads that make a measurement
+)
+
+// measureSplit checks, from the source disk's own counters, that each read is
+// one command, for when the disk doesn't publish its limit (commandChunk
+// found none, or one larger than what something below actually sends). Over
+// each window: if the disk counted half again as many read ops as qclone made
+// reads, and as many bytes give or take a fifth (so the traffic is qclone's),
+// the reads are being cut up, and the chunk shrinks to the size of the ops:
+// the largest power of two at most 1.25 times their average, at least
+// 16 KiB. It only shrinks, and leaves a chunk set by --chunk alone.
+func (e *Engine) measureSplit(now time.Time) {
+	w := e.srcDev
+	if w == nil || e.chunkHow.Load() == "set" {
+		return
+	}
+	if !e.split.at.IsZero() && now.Sub(e.split.at) < splitWindow {
+		return
+	}
+	st, err := w.src.Stats()
+	if err != nil {
+		return
+	}
+	prev := e.split
+	e.split = splitSample{at: now, disk: st, calls: e.readCalls.Load(), bytes: e.readCallB.Load()}
+	if prev.at.IsZero() || st.ReadOps < prev.disk.ReadOps || st.ReadBytes < prev.disk.ReadBytes {
+		return
+	}
+	n, b := e.split.calls-prev.calls, e.split.bytes-prev.bytes
+	ops, db := int64(st.ReadOps-prev.disk.ReadOps), int64(st.ReadBytes-prev.disk.ReadBytes)
+	if n < splitReads || ops < n*3/2 || b <= 0 || db < b*4/5 || db > b*5/4 {
+		return
+	}
+	size := int64(16 << 10)
+	for size*2 <= db*5/4/ops {
+		size *= 2
+	}
+	if size < e.chunk.Load() {
+		e.chunk.Store(size)
+		e.chunkHow.Store("measured")
+	}
 }
 
 func (e *Engine) openDevices() {
@@ -1208,7 +1267,7 @@ func (e *Engine) choose(open []*region, ok func(*region) bool) *region {
 
 // take cuts r's next chunk and hands it out in lane.
 func (e *Engine) take(open *[]*region, r *region, lane int) job {
-	j := r.next(int64(e.opt.Chunk))
+	j := r.next(e.chunk.Load())
 	j.lane = lane
 	r.left.Store(r.todo.total())
 	r.f.refs.Add(1)
@@ -1548,7 +1607,11 @@ func (e *Engine) counted(f *file, n int) {
 	e.bytesDone.Add(int64(n))
 }
 
-func (e *Engine) readAt(f *file, b []byte, off int64) (int, error) {
+func (e *Engine) readAt(f *file, b []byte, off int64) (n int, err error) {
+	defer func() {
+		e.readCalls.Add(1)
+		e.readCallB.Add(int64(n))
+	}()
 	if e.readFault != nil {
 		if err := e.readFault(f.show, off, len(b)); err != nil {
 			return 0, err
@@ -1765,6 +1828,7 @@ func (e *Engine) control(stop <-chan struct{}) {
 			at := now.Sub(e.start)
 			e.markStuck(at)
 			e.pollDevices(now, false)
+			e.measureSplit(now)
 			end := e.nearEnd(now)
 			// The tuners take turns: R is judged on every read, flying ones
 			// among them, so a change of W in the middle of R's test would
@@ -1887,12 +1951,12 @@ func (e *Engine) Snapshot() Snapshot {
 		ProbedFresh:  e.probeFresh.Load(),
 		SweepDone:    int(e.sweepDone.Load()),
 		SweepOf:      int(e.sweepOf.Load()),
-		ChunkHow:     e.chunkHow,
+		ChunkHow:     e.chunkHow.Load().(string),
 		Reading:      int(e.reading.Load()),
 		Stuck:        int(e.stuck.Load()),
 		PeakStuck:    int(e.peakStuck.Load()),
 		Quarantined:  int(e.quarantine.Load()),
-		Chunk:        e.opt.Chunk,
+		Chunk:        int(e.chunk.Load()),
 		Canceled:     e.canceled.Load(),
 		Done:         e.done.Load(),
 		BytesResumed: e.bytesResumed.Load(),

@@ -94,9 +94,11 @@ to be the real drive's behavior once commands overflow into macOS.</p>
   <tr><td>The disk's largest read</td><td><code>internal/devstat/devstat_darwin.go</code>: <code>tc_max_read</code>,
       <code>Info.MaxRead</code></td>
       <td>The most bytes one read command carries, from the limits the kernel splits by (section 4.1).</td></tr>
-  <tr><td>One command per read</td><td><code>internal/copier/engine.go</code>: <code>commandChunk</code></td>
+  <tr><td>One command per read</td><td><code>internal/copier/engine.go</code>: <code>commandChunk</code>,
+      <code>measureSplit</code></td>
       <td>With no <code>--chunk</code>, the chunk is the source disk's largest read: at most 256&nbsp;KiB, in whole 4&nbsp;KiB, at
-      least 16&nbsp;KiB. <code>Snapshot.ChunkHow</code> says where it came from.</td></tr>
+      least 16&nbsp;KiB; and when the disk's counters show reads cut up anyway, the size of the ops (section 9.1).
+      <code>Snapshot.ChunkHow</code> says where it came from.</td></tr>
   <tr><td>The reserve</td><td><code>reserve</code>, <code>probeReserve</code>, <code>pick</code>, <code>setQueue</code></td>
       <td>8 slots (half a queue of 16 or less): R is at most Q&nbsp;&minus;&nbsp;8, and when slow work fills the queue, probes come
       first on 8 slots. Replaces v4's <code>fastReserve</code> of 4.</td></tr>
@@ -134,8 +136,8 @@ does this twice, from the volume's media (as the file system splits its reads) a
 again), and keeps the lower. The block size comes from the whole-disk media, below the driver, since that's the unit the driver
 counts in.</p>
 <p>On this Mac's internal disk that gives 1&nbsp;MiB, which matches what the disk's own counters show (section 8). On the
-WD&nbsp;Blue's enclosure, v4's counters showed about 64&nbsp;KiB per op; what IOKit publishes there is yet to be seen (section
-9.1).</p>
+WD&nbsp;Blue's enclosure, the counters showed 64&nbsp;KiB per op, but the chunk stayed 256&nbsp;KiB: nothing published says 64K.
+So the chunk is also measured from the counters (section 9.1).</p>
 
 <h3>4.2 One command per read, and the reserve</h3>
 <ul>
@@ -283,8 +285,8 @@ use them behave as before.</p>
 
 <h2>8. What was verified, and how</h2>
 <ul>
-  <li><b><code>make test</code>:</b> <code>go vet</code>, then 81 tests with the race detector, all passing (the diagnostic is skipped
-      by design). v4 had 72; the 9 new ones are below.</li>
+  <li><b><code>make test</code>:</b> <code>go vet</code>, then 86 tests with the race detector, all passing (the diagnostic is skipped
+      by design). v4 had 72; the new ones are below and in section 9.1.</li>
   <li><b>Each new behavior has a test that fails on v4's behavior,</b> checked by switching the change off and running it:
     <table>
       <tr><th>Test</th><th>v5</th><th>With v4's behavior</th></tr>
@@ -338,18 +340,32 @@ use them behave as before.</p>
 
 <h2>9. Open issues and next steps</h2>
 
-<h3>9.1 Not run on the real drive yet</h3>
-<p>Everything here was shown on the simulated bridged drive, which is built from what v4 saw on the real one. The first things to
-look at on the next real run:</p>
+<h3>9.1 The first real-drive run, and the measured split</h3>
+<p>Q ran this build on the WD&nbsp;Blue (2026-10-14) and pasted the screen, deep into the end-of-run fill:</p>
+<pre>READS  24 slow + 8 probing x 256K, 32 stuck          12023 regions quarantined, queue 32, not measured
+PROBES 8 out   pass 4: 37.4% of 12,023 slow regions   45,819 probed, none fresh
+SOURCE disk8  WDC  WDS400T2B0A-00SM50, SATA, SSD   read 4.00 MB/s, 61 ops/s of 64K  1.5 s each  queue 90.5</pre>
 <ul>
-  <li><b>The chunk.</b> READS should say "x 64K". If it says "x 256K", the enclosure doesn't publish its limit, the chunk didn't
-      change, and the fix didn't happen; <code>--chunk 64K</code> does by hand what v5 meant to do on its own.</li>
-  <li><b>SOURCE's size per op</b> should match the chunk. Smaller means something below split the reads anyway.</li>
-  <li><b>Fresh data.</b> If the drive serves fresh commands past old ones inside it, as the simulator assumes, tries of fresh data come
-      back in milliseconds and fresh files are never quarantined. v4's run suggests it does: fresh reads ran at 20&ndash;25&nbsp;MB/s
-      beside 4 slow reads (about 32 commands), and fell 58% at about 48 commands.</li>
-  <li><b>The 455 files rsync couldn't copy.</b> Q expects them to be old; probes will say whether any part of them isn't.</li>
+  <li><b>The fix didn't engage.</b> The chunk stayed 256K, but the disk counted ops of 64K: something below still cut each read
+      into four commands, and IOKit didn't publish that limit. (The interconnect reads SATA, not USB, which suggests a PCIe SATA
+      controller in the enclosure rather than a USB bridge; where the 64K comes from is still unknown.)</li>
+  <li><b>So the queue still overflowed:</b> 90.5 commands outstanding for 32 reads, 1.5&nbsp;s each, and every probe waited in that
+      line. 45,819 probes, none fresh, says nothing about the data.</li>
+  <li><b>The fix for the fix, built after:</b> <code>measureSplit</code>. Every 2&nbsp;s qclone sets its own reads (every
+      <code>readAt</code>, with their bytes) against the source disk's read ops and bytes. If the disk counted at least 1.5 ops per
+      read and the same bytes give or take a fifth (so the traffic is qclone's), the chunk shrinks to the largest power of two at most
+      1.25 times the average op (64K here; at least 16K). It only shrinks, and leaves <code>--chunk</code> alone.
+      <code>ChunkHow</code> becomes "measured", and the summary says "(one command each, measured)".</li>
+  <li><b>Shown on the simulator:</b> <code>TestSplitMeasured</code>, with the bridged drive's 64K limit hidden
+      (<code>Profile.Unpublished</code>): the chunk starts at 256K and is 64K from 2.0&nbsp;s, at the first full window; on a drive
+      that doesn't cut reads up it stays 256K.</li>
+  <li><b>Until a build with it runs on the drive,</b> <code>--chunk 64K</code> does the same by hand.</li>
+  <li><b>Also on that screen:</b> the internal disk writing 598&nbsp;MB/s while qclone read 4&nbsp;MB/s, so that was something else;
+      and "12023" without its comma on the READS line, now fixed.</li>
 </ul>
+<p>Still to see on the real drive, once the reads are one command each: whether fresh tries and probes come back in milliseconds
+(v4's run suggests the drive serves fresh commands past old ones: fresh reads ran at 20&ndash;25&nbsp;MB/s beside 4 slow reads, about 32
+commands, and fell 58% at about 48), and whether any part of the 455 files rsync couldn't copy is fresh.</p>
 
 <h3>9.2 Smaller things</h3>
 <ul>

@@ -501,7 +501,7 @@ func (r *renderer) tuner() []*line {
 	}
 	right := queueText(s)
 	if s.Quarantined > 0 {
-		right = fmt.Sprintf("%s quarantined, %s", plural(s.Quarantined, "region"), right)
+		right = fmt.Sprintf("%s %s quarantined, %s", Count(int64(s.Quarantined)), noun(s.Quarantined, "region"), right)
 	}
 	if head.w+3+len(right) <= r.W {
 		head.right(gray, right, r.W)
