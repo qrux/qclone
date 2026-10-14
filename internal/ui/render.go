@@ -763,7 +763,7 @@ func (r *renderer) files(room int) []*line {
 	var rows []row
 	wRate, wLeft, wSize := 0, 0, 0
 	for _, a := range r.h.sortFiles(s.Active)[:show] {
-		w := row{a: a, left: KB(max(a.Size-a.Done, 0)), size: BinSize(a.Size)}
+		w := row{a: a, left: KB(max(a.Size-a.Done, 0)), size: SizeCol(a.Size)}
 		if a.Size > 0 {
 			w.frac = float64(a.Done) / float64(a.Size)
 		}
