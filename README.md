@@ -189,7 +189,8 @@ A full-screen ASCII display, redrawn four times a second:
 
 - an overall progress bar, counts and ETA
 - a log-scale speed chart (2 MB/s and 500 MB/s on one chart), colored by how
-  slow each moment was (a cell is `.` a third full, `:` two thirds, `|` full), with the reads in flight charted beneath it. It starts
+  slow each moment was (a cell is `:` full, `.` half full or more; in the
+  bottom row any value shows as `.`), with the reads in flight charted beneath it. It starts
   at the first byte copied (time spent scanning or skipping unchanged files
   isn't drawn), its columns split the copy so far evenly across the width (the
   last 30 minutes at most), its axis follows the range on screen with every row
