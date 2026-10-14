@@ -532,7 +532,7 @@ func (e *Engine) writeSourceRecordsLater() {
 // unless the file has unreadable ranges filled with zeros, or its source was
 // yellow). It returns the record, or nil when the file gets none (holes).
 func (e *Engine) finishRecord(f *file, df *os.File, bad ranges) (*revfs.Record, error) {
-	if err := syncXattrs(f.src, f.tmp); err != nil {
+	if err := e.copyXattrs(f, f.tmp); err != nil {
 		e.logErr("xattr", f.src, fmt.Errorf("extended attributes not all copied: %v", err))
 	}
 	if len(bad) > 0 {
@@ -549,7 +549,7 @@ func (e *Engine) finishRecord(f *file, df *os.File, bad ranges) (*revfs.Record, 
 	if err := revfs.Write(f.tmp, rec); err != nil {
 		e.logErr("xattr", f.src, fmt.Errorf("the hash record couldn't be written: %v", err))
 	}
-	e.tagRemove(f.tmp, ownYellow(f.src))
+	e.tagRemove(f.tmp, e.srcYellow(f))
 	return rec, nil
 }
 
@@ -640,7 +640,7 @@ func (e *Engine) setProfiles() {
 		e.dstHDD, e.dstHow = m == "hdd", "set"
 	}
 	if e.srcHDD {
-		e.sw = &sweeper{el: newElevator()}
+		e.sw = &sweeper{el: newElevator(), settleSlots: make(chan struct{}, 32)}
 		e.sw.skipSize.Store(skipStart)
 	}
 	if !e.dstHDD {
@@ -661,4 +661,77 @@ func (e *Engine) setProfiles() {
 		}
 	}
 	e.ordered = newOrderedWriter(e, ram, sc)
+}
+
+// srcAttrs is a source file's extended attributes, read during the walk.
+// With a spinning source they're kept, so installing a file never sends the
+// head back to the catalog mid-sweep (5.3.2). A file whose attributes come
+// to more than cacheXattrs isn't kept; it's read again when installed.
+type srcAttrs struct {
+	names  []string
+	values [][]byte
+	yellow bool
+}
+
+const cacheXattrs = 1 << 20
+
+// cacheSourceXattrs reads f's attributes now, while the walk is in the
+// catalog (a spinning source only).
+func (e *Engine) cacheSourceXattrs(f *file) {
+	names, err := xattr.List(f.src)
+	if err != nil {
+		return
+	}
+	a := &srcAttrs{}
+	var total int
+	for _, n := range names {
+		if !keepXattr(n) {
+			continue
+		}
+		v, err := xattr.Get(f.src, n)
+		if err != nil {
+			continue
+		}
+		if total += len(v); total > cacheXattrs {
+			return
+		}
+		a.names = append(a.names, n)
+		a.values = append(a.values, v)
+		if n == tag.Attr {
+			a.yellow = ownYellowIn(v)
+		}
+	}
+	f.attrs = a
+}
+
+func ownYellowIn(b []byte) bool {
+	tags, err := tag.Decode(b)
+	return err == nil && tag.HasYellow(tags)
+}
+
+// copyXattrs gives dst f's source attributes: from the walk's copy when
+// there is one, else read now.
+func (e *Engine) copyXattrs(f *file, dst string) error {
+	a := f.attrs
+	if a == nil {
+		return syncXattrs(f.src, dst)
+	}
+	var first error
+	for i, n := range a.names {
+		if have, err := xattr.Get(dst, n); err == nil && bytes.Equal(have, a.values[i]) {
+			continue
+		}
+		if err := xattr.Set(dst, n, a.values[i]); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// srcYellow: f's source has a yellow tag of its own.
+func (e *Engine) srcYellow(f *file) bool {
+	if f.attrs != nil {
+		return f.attrs.yellow
+	}
+	return ownYellow(f.src)
 }

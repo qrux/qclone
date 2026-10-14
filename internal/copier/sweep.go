@@ -226,6 +226,9 @@ type sweeper struct {
 	unitNow                     atomic.Value // string: the unit read last, for the display
 	erc                         string
 
+	settleSlots chan struct{}  // installs running beside the sweep
+	settling    sync.WaitGroup // and their count
+
 	mu       sync.Mutex
 	deferred []*file // files with skipped ranges, for the later phases
 	open     []*file // files with descriptors open, least recently used first
@@ -255,6 +258,7 @@ func (e *Engine) sweepAll(ctx context.Context, writerDone <-chan struct{}) {
 	defer stopWake()
 	e.admit(ctx, files)
 	readers.Wait()
+	sw.settling.Wait()
 	e.dispatchDone.Store(true)
 	if w := e.ordered; w != nil {
 		w.close()

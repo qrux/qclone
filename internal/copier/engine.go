@@ -246,6 +246,7 @@ type file struct {
 	hash     *fileHash
 	dir      *dirState // its destination directory
 	mismatch bool      // what was read doesn't match srcRec
+	attrs    *srcAttrs // its source's attributes, read in the walk (a spinning source)
 
 	// The ordered writer's (ordered.go).
 	rec        *revfs.Record // hashed, waiting for its batch
@@ -782,6 +783,9 @@ func (e *Engine) scan(ctx context.Context) {
 			}
 			f.dir = e.dirFor(filepath.Dir(en.Dst), "")
 			e.pendingUp(f.dir)
+			if e.sw != nil {
+				e.cacheSourceXattrs(f) // now, while the walk is in the catalog
+			}
 			e.filesTotal.Add(1)
 			e.bytesTotal.Add(size)
 			f.seq = e.seq.Add(1)
@@ -1847,8 +1851,23 @@ func (e *Engine) finish(f *file) {
 		w.readerDone(f) // the writer finishes it, in S order
 		return
 	}
-	if e.sw != nil && !f.failed.Load() && (!f.canceled.Load() || f.resuming) {
-		e.ensureOpen(f, true) // the sweep may have closed it, or never needed to open it
+	if e.sw != nil {
+		if !f.failed.Load() && (!f.canceled.Load() || f.resuming) {
+			e.ensureOpen(f, true) // the sweep may have closed it, or never needed to open it
+		}
+		// Installed beside the sweep, a few at a time, so a signature or a
+		// read-back never holds up one of its three readers.
+		e.forget(f) // nothing closes it now
+		e.sw.settleSlots <- struct{}{}
+		e.sw.settling.Add(1)
+		go func() {
+			defer func() {
+				<-e.sw.settleSlots
+				e.sw.settling.Done()
+			}()
+			e.settle(f)
+		}()
+		return
 	}
 	e.settle(f)
 }

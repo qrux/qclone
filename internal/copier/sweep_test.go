@@ -14,6 +14,8 @@ import (
 	"qclone/internal/extent"
 	"qclone/internal/plan"
 	"qclone/internal/sim"
+	"qclone/internal/tag"
+	"qclone/internal/xattr"
 )
 
 func TestElevatorOneWay(t *testing.T) {
@@ -154,10 +156,18 @@ func TestSweepReadsInDiskOrder(t *testing.T) {
 	base := t.TempDir()
 	src, dst := filepath.Join(base, "s"), filepath.Join(base, "d")
 	files := spinningTree(t, src)
+	xattr.Set(filepath.Join(src, "d1/f05.bin"), "user.qrux.test.walk", []byte("read in the walk"))
+	tag.Add(filepath.Join(src, "d2/f10.bin")) // its own yellow, which the copy keeps
 	d := sim.NewHDD(spinning())
 	o := opts(filepath.Join(base, "e.txt"))
 	o.Sim = d
 	e := runSpinning(t, []string{src + "/", dst}, o, nil)
+	if v, _ := xattr.Get(filepath.Join(dst, "d1/f05.bin"), "user.qrux.test.walk"); string(v) != "read in the walk" {
+		t.Errorf("attribute: %q", v)
+	}
+	if tag.Enabled && (!yellow(filepath.Join(dst, "d2/f10.bin")) || yellow(filepath.Join(dst, "d1/f05.bin"))) {
+		t.Error("yellow tags: the source's own should stay, ours should go")
+	}
 	s := e.Snapshot()
 	if s.Errors != 0 || s.FilesDone != int64(len(files)) {
 		t.Fatalf("done %d of %d, errors %d (%s)", s.FilesDone, len(files), s.Errors, s.LastError)

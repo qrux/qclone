@@ -85,3 +85,6 @@ func Remove(path string, keep bool) error {
 	}
 	return xattr.Set(path, Attr, encodeTags(rest))
 }
+
+// Decode reads tags from the attribute's value.
+func Decode(b []byte) ([]string, error) { return decodeTags(b) }

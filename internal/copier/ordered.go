@@ -691,14 +691,14 @@ func (w *orderedWriter) install(fs []*file) {
 			continue
 		}
 		<-f.signed
-		if err := syncXattrs(f.src, f.dst); err != nil {
+		if err := e.copyXattrs(f, f.dst); err != nil {
 			e.logErr("xattr", f.src, fmt.Errorf("extended attributes not all copied: %v", err))
 		}
 		if err := revfs.Write(f.dst, f.rec); err != nil {
 			e.logErr("xattr", f.src, fmt.Errorf("the hash record couldn't be written: %v", err))
 		}
 		if f.partTagged {
-			tag.Remove(f.dst, ownYellow(f.src))
+			tag.Remove(f.dst, e.srcYellow(f))
 		}
 		if err := os.Chmod(f.dst, f.mode.Perm()|f.mode&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky)); err != nil {
 			e.logErr("chmod", f.dst, err)
