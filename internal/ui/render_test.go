@@ -548,17 +548,11 @@ func TestFileBarsAreDashes(t *testing.T) {
 	}
 }
 
-// Chart cells: ':' full, '.' half or more, empty below; in the bottom row,
-// any value at all shows as '.'.
+// Chart cells: ':' full, '.' partly, empty when nothing.
 func TestChartGlyphs(t *testing.T) {
-	for f, want := range map[float64]byte{0: ' ', 0.2: ' ', 0.49: ' ', 0.5: '.', 0.9: '.', 1: ':'} {
-		if got := glyph(f, false); got != want {
+	for f, want := range map[float64]byte{-0.3: ' ', 0: ' ', 0.01: '.', 0.5: '.', 0.99: '.', 1: ':'} {
+		if got := glyph(f); got != want {
 			t.Errorf("glyph(%v) = %q; want %q", f, got, want)
-		}
-	}
-	for f, want := range map[float64]byte{0: ' ', 0.01: '.', 0.2: '.', 0.5: '.', 1: ':'} {
-		if got := glyph(f, true); got != want {
-			t.Errorf("glyph(%v) in the bottom row = %q; want %q", f, got, want)
 		}
 	}
 }

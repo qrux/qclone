@@ -296,15 +296,13 @@ func (r *renderer) speedHeader() *line {
 	return l
 }
 
-// glyph is a chart cell filled to fraction f: ':' full, '.' half or more,
-// ' ' less. In the bottom row any value shows as at least '.', so no column
-// with data is left blank: the axis starts a little below the lowest value on
-// screen, which fills less than half its bottom cell.
-func glyph(f float64, bottom bool) byte {
+// glyph is a chart cell filled to fraction f: ':' full, '.' partly, ' '
+// empty.
+func glyph(f float64) byte {
 	switch {
 	case f >= 1-1e-9:
 		return ':'
-	case f >= 0.5, bottom && f > 0:
+	case f > 0:
 		return '.'
 	}
 	return ' '
@@ -382,7 +380,7 @@ func (r *renderer) chart(rows, readerRows int) []*line {
 				case ratio < 0.25:
 					st = byellow
 				}
-				cells[i] = cell{st: st, ch: glyph(f, row == 0)}
+				cells[i] = cell{st: st, ch: glyph(f)}
 			}
 			emit(l, cells)
 			out = append(out, l)
@@ -407,7 +405,7 @@ func (r *renderer) chart(rows, readerRows int) []*line {
 		for i, c := range cs {
 			cells[i] = cell{st: plain, ch: ' '}
 			if c.readers > 0 {
-				cells[i] = cell{st: cyan, ch: glyph(math.Min(1, (float64(c.readers)-float64(row)*per)/per), row == 0)}
+				cells[i] = cell{st: cyan, ch: glyph(math.Min(1, (float64(c.readers)-float64(row)*per)/per))}
 			}
 		}
 		emit(l, cells)
