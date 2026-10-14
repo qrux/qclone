@@ -339,8 +339,9 @@ at once.
 brew install qrux/tap/qclone
 ```
 
-Homebrew builds it from the release's source on your Mac (it needs Go only to
-build). Releases are published with `make release VERSION=x.y.z`; see
+Homebrew builds it from the release's source on your Mac: qclone with Go, and
+qclone-sign (the Secure Enclave signer) with the Command Line Tools' Swift
+compiler, which Homebrew already needs. Releases are published with `make release VERSION=x.y.z`; see
 `packaging/homebrew/`.
 
 ## Building and trying it

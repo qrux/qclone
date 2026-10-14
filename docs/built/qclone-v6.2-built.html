@@ -358,8 +358,11 @@ put the files one after another.</li>
 
 <h2>8. Open issues and next steps</h2>
 <ul>
-<li><b>Release.</b> The Homebrew formula builds only the Go program; it needs to build <code>qclone-sign</code> with
-<code>swiftc</code> too, or a brew-installed qclone can only run with <code>--no-sign</code>.</li>
+<li><b>Release.</b> Since this document was first written, the formula builds <code>qclone-sign</code> with
+<code>swiftc</code> beside qclone, and its test checks the helper prints its usage (without asking for Touch ID); the
+release script builds both from the tarball before writing the formula. Checked by building a clean export of the source
+the formula's way; not yet through Homebrew itself, which needs <code>make release</code> and then
+<code>make brew-check</code>.</li>
 <li><b>Linux</b> has never run: the tests need a Linux machine. Its disk profile is the driver's rotational bit, which USB
 bridges and some RAID controllers get wrong.</li>
 <li><b>Per-batch signing</b> (a Merkle root per batch) isn't built; it's the fallback if <code>make sign-bench</code> shows the
