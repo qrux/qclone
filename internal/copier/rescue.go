@@ -260,9 +260,10 @@ func (e *Engine) salvage(f *file, canceled func() bool, b []byte, off int64) int
 			switch {
 			case k == len(piece):
 				if _, werr := f.df.WriteAt(piece, p.Off); werr != nil {
-					f.fail("write", werr)
+					e.writeFailed(f, werr)
 					return
 				}
+				e.feed(f, p.Off, piece)
 				e.addDone(f, p.Off, p.Len)
 				good += len(piece)
 			case err == nil || err == io.EOF:

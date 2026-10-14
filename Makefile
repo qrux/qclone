@@ -26,15 +26,21 @@ DEMO   := build/demo
 # The version is the latest tag (v0.1.0 -> 0.1.0), or the commit when there is none.
 BUILD_VERSION := $(shell git -C $(ROOT) describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
 GOBUILD = go build -trimpath -ldflags "-s -w -X main.version=$(or $(BUILD_VERSION),dev)"
+# qclone-sign, the Swift helper that signs with the Secure Enclave (CryptoKit has no C
+# interface, and the keychain route needs entitlements a command-line tool can't have).
+# Built from a relative path, so no source path in it names this machine.
+SIGNBUILD = swiftc -O -o build/qclone-sign cmd/qclone-sign/main.swift
+BUILDALL  = $(GOBUILD) -o build/qclone ./cmd/qclone && $(GOBUILD) -o build/mkdemo ./cmd/mkdemo && $(SIGNBUILD)
 .DEFAULT_GOAL := help
-.PHONY: help build test demo demo-fixed demo-rescue install license-probe release brew-check tuner-diag
+.PHONY: help build test demo demo-fixed demo-rescue install license-probe release brew-check tuner-diag sign-bench
 
 help:
 	@grep -E '^## ' $(firstword $(MAKEFILE_LIST)) | sed 's/^## /  /'
 
-## build: build build/qclone (and the demo-data generator)
+## build: build build/qclone, build/qclone-sign (its Secure Enclave signer) and the demo-data
+##   generator
 build:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(GOBUILD) -o build/qclone ./cmd/qclone && $(GOBUILD) -o build/mkdemo ./cmd/mkdemo && echo built build/qclone'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && echo built build/qclone and build/qclone-sign'
 
 ## test: go vet, then every test with the race detector (includes copies against a simulated
 ##   degraded SSD; about 40 seconds)
@@ -45,23 +51,30 @@ test:
 ##   display, the stuck reads and the tuner at work on a pretend failing SSD (about a
 ##   minute). The display draws on the terminal; the log gets a status line every 10 s.
 demo:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(GOBUILD) -o build/qclone ./cmd/qclone && $(GOBUILD) -o build/mkdemo ./cmd/mkdemo && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst && build/qclone --simulate degraded --errors $(DEMO)/errors.txt $(DEMO)/src/ $(DEMO)/dst'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst && build/qclone --simulate degraded --no-sign --errors $(DEMO)/errors.txt $(DEMO)/src/ $(DEMO)/dst'
 
 ## demo-fixed: the same copy the way rclone copies, to compare: 4 files at once, one 1M read
 ##   each, in order, no lanes, never tuned
 demo-fixed:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(GOBUILD) -o build/qclone ./cmd/qclone && $(GOBUILD) -o build/mkdemo ./cmd/mkdemo && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst && build/qclone --simulate degraded --fixed --no-lanes --readers 4 --chunk 1M --order dfs --errors $(DEMO)/errors.txt $(DEMO)/src/ $(DEMO)/dst'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst && build/qclone --simulate degraded --no-sign --fixed --no-lanes --readers 4 --chunk 1M --order dfs --errors $(DEMO)/errors.txt $(DEMO)/src/ $(DEMO)/dst'
 
 ## demo-rescue: the copy from a simulated failing SSD that has some unreadable sectors: once
 ##   plain (unreadable spots mapped to 4 KiB, those files kept unfinished), then again with
 ##   --rescue (only the spots are read again; the files are installed with zeros there). Both
 ##   runs end with status 1, as any run with unreadable spots does; that is expected here.
 demo-rescue:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(GOBUILD) -o build/qclone ./cmd/qclone && $(GOBUILD) -o build/mkdemo ./cmd/mkdemo && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst-rescue && { build/qclone --simulate failing --errors $(DEMO)/errors-1.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; } && { build/qclone --simulate failing --rescue --errors $(DEMO)/errors-2.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; }'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst-rescue && { build/qclone --simulate failing --no-sign --errors $(DEMO)/errors-1.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; } && { build/qclone --simulate failing --no-sign --rescue --errors $(DEMO)/errors-2.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; }'
 
-## install: build, then copy qclone to ~/bin/qclone
+## install: build, then copy qclone and qclone-sign to ~/bin
 install:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(GOBUILD) -o build/qclone ./cmd/qclone && install -m 755 build/qclone ~/bin/qclone && echo installed ~/bin/qclone'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && install -m 755 build/qclone build/qclone-sign ~/bin/ && echo installed ~/bin/qclone and ~/bin/qclone-sign'
+
+## sign-bench: how fast the Secure Enclave signs (spec v6.2 5.11.7, a measurement): asks for
+##   Touch ID once (the first run also makes the key, once ever, in ~/Library/Application
+##   Support/qclone), then makes 500 signatures through the same helper a copy uses and
+##   checks each; prints the rate and the spread. No file names or paths.
+sign-bench:
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/qclone --sign-bench 500'
 
 ## license-probe: which licenses Homebrew's tools use (all, and Go-built), qclone's third-party
 ##   Go modules, and each candidate license's length; writes probe/licenses/out/ (network)

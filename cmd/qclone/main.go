@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 
 	"qclone/internal/copier"
 	"qclone/internal/plan"
+	"qclone/internal/sign"
 	"qclone/internal/sim"
 	"qclone/internal/tuner"
 	"qclone/internal/ui"
@@ -63,6 +65,10 @@ case they read fast now; slow reads never take those slots from them.
       --rescue         install files that have unreadable spots, with zeros there
                        (each spot is listed in the error file; a later run
                        tries those spots again)
+      --verify         read each file back from the destination, past the
+                       cache, and hash that: the hashes then certify what's
+                       on the disk, not just what was read
+      --no-sign        salted hashes only: no signature, so no Touch ID
       --cached         read and write through the OS file cache
       --plain          no full-screen display: a status line every 10 seconds
       --no-color       no colors
@@ -157,6 +163,9 @@ func run(args []string) (code int) {
 	plainOnly := fs.Bool("plain", false, "")
 	noColor := fs.Bool("no-color", false, "")
 	simulate := fs.String("simulate", "", "")
+	noSign := fs.Bool("no-sign", false, "")
+	verify := fs.Bool("verify", false, "")
+	signBench := fs.Int("sign-bench", 0, "")
 	var help bool
 	showVersion := fs.Bool("version", false, "")
 	fs.BoolVar(&help, "help", false, "")
@@ -188,6 +197,9 @@ func run(args []string) (code int) {
 	if help {
 		fmt.Print(usage)
 		return 0
+	}
+	if *signBench > 0 {
+		return benchSigning(*signBench)
 	}
 	bad := func(format string, a ...interface{}) int {
 		fmt.Fprintf(os.Stderr, "qclone: "+format+"\n", a...)
@@ -249,6 +261,19 @@ func run(args []string) (code int) {
 	}
 	errLog := copier.NewErrorLog(*errPath, args, started)
 	defer errLog.Close()
+	mismatchLog := copier.NewMismatchLog(copier.MismatchPath(*errPath, started), args, started)
+	defer mismatchLog.Close()
+
+	// The signing key: one Touch ID now, for the whole run.
+	var signer sign.Signer
+	if runtime.GOOS == "darwin" && !*noSign {
+		var err error
+		if signer, err = startSigner(); err != nil {
+			fmt.Fprintf(os.Stderr, "qclone: can't sign the hashes: %v\nqclone: --no-sign copies with salted hashes only (no Touch ID)\n", err)
+			return 2
+		}
+		defer signer.Close()
+	}
 
 	// Where the display goes: the terminal if stdout is one; otherwise
 	// /dev/tty (so file names show on screen but never reach a pipe or log),
@@ -287,6 +312,9 @@ func run(args []string) (code int) {
 		Sim:          dev,
 		Rescue:       *rescue,
 		Order:        order,
+		Signer:       signer,
+		Mismatches:   mismatchLog,
+		Verify:       *verify,
 	})
 	hist := ui.NewHistory(eng.Snapshot().Start)
 	var tui *ui.TUI
@@ -360,6 +388,7 @@ loop:
 		tui.Stop(final)
 	}
 	errLog.Close()
+	mismatchLog.Close()
 	for _, l := range ui.Summary(final) {
 		fmt.Println(l)
 	}

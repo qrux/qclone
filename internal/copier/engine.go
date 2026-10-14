@@ -45,6 +45,8 @@ import (
 	"qclone/internal/devstat"
 	"qclone/internal/plan"
 	"qclone/internal/rate"
+	"qclone/internal/revfs"
+	"qclone/internal/sign"
 	"qclone/internal/sim"
 	"qclone/internal/tuner"
 )
@@ -68,6 +70,11 @@ type Options struct {
 	Sim          *sim.Device // pretend the source is this drive
 	Rescue       bool        // install files with unreadable ranges, zeros there
 	Order        plan.Order  // the order files are copied in
+
+	Signer     sign.Signer   // signs each record (nil: records are unsigned)
+	Mismatches *ErrorLog     // where source files that don't match their own records are listed
+	Verify     bool          // read each file back from the destination and hash that (--verify)
+	StallLine  time.Duration // a read this slow puts its disk in the problem state (0: 500 ms)
 }
 
 // hashWindow is how many found files hash order chooses among.
@@ -161,6 +168,17 @@ type Snapshot struct {
 	BadRanges, BadBytes, BadFiles, FilesRescued      int64 // unreadable ranges found, and files installed with zeros
 	Rescue                                           bool
 	Done, Canceled                                   bool
+
+	// v6: records and the problem state.
+	Signed, SigReused, SignFailed           int64         // signatures made, reused from the source, failed
+	SignTime                                time.Duration // the enclave's time for the signatures made
+	Signing                                 bool          // a key signs the records
+	Mismatches                              int64         // source files that don't match their own records
+	MismatchFile                            string
+	HashDiffers                             int64  // files copied though size and time matched, because the hashes didn't
+	ReadBack, Verified                      int64  // files hashed by reading the part back, and read back for --verify
+	SrcRecords, SrcHad, SrcHeld, SrcRefused int64  // source records written, already there, held back, refused
+	SrcProblem, DstProblem                  string // why each disk is in the problem state ("" when it isn't)
 }
 
 type file struct {
@@ -191,6 +209,12 @@ type file struct {
 	failErr  error
 	failed   atomic.Bool
 	canceled atomic.Bool
+
+	// Records (records.go).
+	srcRec   *revfs.Record // the source's own record, when it describes the file as it is
+	hash     *fileHash
+	dir      *dirState // its destination directory
+	mismatch bool      // what was read doesn't match srcRec
 
 	// Rescue (rescue.go). base is the part's name without ".part" when it can
 	// be resumed: the plain claim, not a numbered one.
@@ -334,6 +358,24 @@ type Engine struct {
 	devs    []*devWatch
 	srcDev  *devWatch // the one source disk, when there is exactly one
 
+	// Records and the problem state (records.go).
+	stallLine                               time.Duration
+	srcProblem, dstProblem                  problem
+	stopRun                                 context.CancelFunc // stops the run (a destination with a problem)
+	dstRes                                  time.Duration      // how finely the destination keeps times
+	srcHDD                                  bool               // the source is a spinning disk: its records wait for the end
+	held                                    atomic.Int64       // out-of-order chunk bytes held for hashing
+	readBack, verified                      atomic.Int64
+	signed, sigReused, signFailed, signTime atomic.Int64
+	mismatches, hashDiffers                 atomic.Int64
+	srcWritten, srcHad, srcHeld, srcRefused atomic.Int64
+	srcLater                                []srcRecordJob // records for a spinning source, written at the end (e.mu)
+	dirMu                                   sync.Mutex
+	dirByDst                                map[string]*dirState
+	walkOver                                bool // e.dirMu
+	ordered                                 *orderedWriter
+	srcResBy                                map[int]time.Duration // e.mu
+
 	readFault func(show string, off int64, n int) error // tests only
 }
 
@@ -368,9 +410,18 @@ func New(p *plan.Plan, opt Options) *Engine {
 		nudge:      make(chan struct{}, 1),
 		want:       make(chan chan job),
 		quit:       make(chan struct{}),
+		stallLine:  opt.StallLine,
+		dirByDst:   map[string]*dirState{},
+		dstRes:     revfs.Resolution(existingAncestor(p.Dst)),
 	}
 	if e.stuckAfter <= 0 {
 		e.stuckAfter = defaultStuckAfter
+	}
+	if e.stallLine <= 0 {
+		e.stallLine = defaultStallLine
+	}
+	if opt.Rescue {
+		e.srcTrouble("--rescue: the source is being rescued")
 	}
 	e.workers = make([]slot, maxQueue)
 	for i := range e.workers {
@@ -553,6 +604,8 @@ func (e *Engine) Run(ctx context.Context) error {
 	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	e.stopRun = cancel
+	e.dirFor(e.plan.Dst, "")
 	go func() {
 		<-ctx.Done()
 		e.q.close()
@@ -598,11 +651,12 @@ func (e *Engine) Run(ctx context.Context) error {
 	close(stop)
 	<-ctlDone
 	<-flushDone
-	if parent.Err() != nil {
+	if parent.Err() != nil || e.dstProblem.on.Load() {
 		e.canceled.Store(true)
 	} else {
 		e.fixDirs()
 	}
+	e.writeSourceRecordsLater() // records of files that were installed, even on a stop
 	e.pollDevices(time.Now(), true)
 	e.done.Store(true)
 	return nil
@@ -610,6 +664,7 @@ func (e *Engine) Run(ctx context.Context) error {
 
 func (e *Engine) scan(ctx context.Context) {
 	defer func() {
+		e.walkEnded()
 		e.scanning.Store(false)
 		e.q.close()
 	}()
@@ -624,6 +679,7 @@ func (e *Engine) scan(ctx context.Context) {
 			if !e.prepareDir(en) {
 				return false
 			}
+			e.dirFor(en.Dst, en.Src)
 			e.dirsSeen.Add(1)
 			e.mu.Lock()
 			e.dirs = append(e.dirs, dirAttr{dst: en.Dst, mode: m, mtime: en.Info.ModTime()})
@@ -642,7 +698,8 @@ func (e *Engine) scan(ctx context.Context) {
 			}
 			size := en.Info.Size()
 			f := &file{show: en.Show, src: en.Src, dst: en.Dst, size: size, mode: m, mtime: en.Info.ModTime()}
-			if fi, err := os.Lstat(en.Dst); err == nil && fi.Mode().IsRegular() && fi.Size() == size && near(fi.ModTime(), en.Info.ModTime(), e.opt.ModifyWindow) {
+			f.srcRec = e.readSourceRecord(en.Src, size, f.mtime, e.srcRes(en.Root))
+			if fi, err := os.Lstat(en.Dst); err == nil && fi.Mode().IsRegular() && fi.Size() == size && near(fi.ModTime(), en.Info.ModTime(), e.opt.ModifyWindow) && e.unchangedByHash(f, en.Dst, fi) {
 				// Unchanged, unless an earlier --rescue installed it with zeros.
 				if f.patch = e.loadMarker(f); f.patch == nil {
 					e.filesSkipped.Add(1)
@@ -650,6 +707,8 @@ func (e *Engine) scan(ctx context.Context) {
 					return true
 				}
 			}
+			f.dir = e.dirFor(filepath.Dir(en.Dst), "")
+			e.pendingUp(f.dir)
 			e.filesTotal.Add(1)
 			e.bytesTotal.Add(size)
 			f.seq = e.seq.Add(1)
@@ -691,6 +750,9 @@ func (e *Engine) prepareDir(en plan.Entry) bool {
 		if err := os.Chmod(en.Dst, fi.Mode().Perm()|0o700); err != nil {
 			e.logErr("chmod", en.Dst, err)
 		}
+	}
+	if err := syncXattrs(en.Src, en.Dst); err != nil {
+		e.logErr("xattr", en.Dst, fmt.Errorf("extended attributes not all copied: %v", err))
 	}
 	return true
 }
@@ -844,6 +906,9 @@ func (e *Engine) startFile(f *file) []*region {
 	f.meter = rate.New(f.started)
 	f.refs.Store(1) // the dispatcher's own reference, until its last region is handed out
 	e.prepare(f)
+	if err := e.startHash(f); err != nil {
+		f.fail("hash", err)
+	}
 	todo := ranges{{0, f.size}}
 	if f.resuming {
 		f.rangeMu.Lock()
@@ -1394,6 +1459,9 @@ func (e *Engine) endRead(id int, now time.Duration) (wasStuck bool) {
 		return s.was
 	}
 	slow := now-s.start > e.stuckAfter
+	if now-s.start > e.stallLine {
+		e.srcTrouble(fmt.Sprintf("a read took %s", (now - s.start).Round(time.Millisecond)))
+	}
 	s.r.lastSlow.Store(slow)
 	s.r.judged.Store(int64(now) + 1)
 	if slow {
@@ -1503,16 +1571,20 @@ func (e *Engine) open(f *file) error {
 			f.openErr = err
 			return
 		}
+		// Read and write: a part may be read back to finish its hashes.
 		var df *os.File
 		if f.resuming {
-			df, err = os.OpenFile(f.tmp, os.O_WRONLY, 0)
+			df, err = os.OpenFile(f.tmp, os.O_RDWR, 0)
 		} else {
-			df, err = os.OpenFile(f.tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			df, err = os.OpenFile(f.tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 			if errors.Is(err, fs.ErrExist) {
 				// Not in use this run (the claim says so): qclone's own leftover.
 				os.Remove(f.tmp)
-				df, err = os.OpenFile(f.tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+				df, err = os.OpenFile(f.tmp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 			}
+		}
+		if err == nil {
+			e.tagAdd(f.tmp)
 		}
 		if err != nil {
 			sf.Close()
@@ -1581,15 +1653,17 @@ func (e *Engine) copyChunk(ctx context.Context, j job, buf *[]byte, id int) (n i
 		return 0, true
 	}
 	if err != nil {
+		e.srcTrouble("a read failed")
 		good := e.salvage(f, func() bool { return ctx.Err() != nil }, b, j.off)
 		e.counted(f, good)
 		return good, false
 	}
 	e.endRead(id, time.Since(e.start))
 	if _, err := f.df.WriteAt(b, j.off); err != nil {
-		f.fail("write", err)
+		e.writeFailed(f, err)
 		return 0, true
 	}
+	e.feed(f, j.off, b)
 	e.addDone(f, j.off, int64(n))
 	e.counted(f, n)
 	return n, true
@@ -1668,16 +1742,23 @@ func (e *Engine) finish(f *file) {
 	// it found: it can only have fewer holes than the one it replaces.
 	rescue := len(bad) > 0 && (e.opt.Rescue || f.patch != nil)
 	kept := false
+	var rec *revfs.Record
 	switch {
 	case failed || f.df == nil:
 		e.discard(f)
 	case canceled || (len(bad) > 0 && !rescue):
 		kept = e.keepPart(f)
 	default:
-		if err := e.install(f, bad); err != nil {
+		var err error
+		if rec, err = e.install(f, bad); err != nil {
 			f.fail("finish", err)
 			failed = true
 		}
+	}
+	if f.hash != nil {
+		f.hash.mu.Lock()
+		e.dropHeld(f.hash)
+		f.hash.mu.Unlock()
 	}
 	if f.tmp != "" {
 		e.releaseTmp(f.tmp)
@@ -1707,8 +1788,10 @@ func (e *Engine) finish(f *file) {
 		e.filesRescued.Add(1)
 		e.bytesDone.Add(bad.total()) // the file is finished, holes and all
 		e.bytesZeroed.Add(bad.total())
+		e.afterInstall(f, nil, false) // still yellow: zeros stand in for what couldn't be read
 	default:
 		e.filesDone.Add(1)
+		e.afterInstall(f, rec, true)
 	}
 }
 
@@ -1747,7 +1830,7 @@ func (e *Engine) keepPart(f *file) bool {
 // it into place. With unreadable ranges (--rescue), it zero-fills them and
 // leaves a .bad marker naming them, written before the rename so the file is
 // never in place without it.
-func (e *Engine) install(f *file, bad ranges) error {
+func (e *Engine) install(f *file, bad ranges) (*revfs.Record, error) {
 	marker := markerPath(e.tmpBase(f.dst))
 	err := zeroFill(f.df, bad)
 	if err == nil {
@@ -1756,13 +1839,19 @@ func (e *Engine) install(f *file, bad ranges) error {
 		}
 	}
 	if err == nil {
-		err = f.df.Chmod(f.mode.Perm() | f.mode&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky))
-	}
-	if err == nil {
 		// Data reaches the disk before the name does, so a crash can't leave a
 		// complete-looking file (right size and time, so skipped next run)
 		// with missing data. Plain fsync, not F_FULLFSYNC: the cost stays small.
 		err = syscall.Fsync(int(f.df.Fd()))
+	}
+	var rec *revfs.Record
+	if err == nil {
+		// Attributes while the part is still writable: a read-only source
+		// file makes a read-only copy.
+		rec, err = e.finishRecord(f, f.df, bad)
+	}
+	if err == nil {
+		err = f.df.Chmod(f.mode.Perm() | f.mode&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky))
 	}
 	if cerr := f.df.Close(); err == nil {
 		err = cerr
@@ -1781,7 +1870,7 @@ func (e *Engine) install(f *file, bad ranges) error {
 		if f.base != "" {
 			os.Remove(mapPath(f.base))
 		}
-		return err
+		return nil, err
 	}
 	if len(bad) == 0 {
 		os.Remove(marker) // whole now
@@ -1789,7 +1878,7 @@ func (e *Engine) install(f *file, bad ranges) error {
 	if f.base != "" {
 		os.Remove(mapPath(f.base))
 	}
-	return nil
+	return rec, nil
 }
 
 // fixDirs gives directories their source modes and times, deepest first, once
@@ -1902,6 +1991,15 @@ func (e *Engine) pollDevices(now time.Time, force bool) {
 		}
 		w.view.Errors = (s.ReadErrors - w.first.ReadErrors) + (s.WriteErrors - w.first.WriteErrors)
 		w.view.Retries = (s.ReadRetries - w.first.ReadRetries) + (s.WriteRetries - w.first.WriteRetries)
+		if w.view.Errors > 0 || w.view.Retries > 0 {
+			why := fmt.Sprintf("%s counted %d errors and %d retries", w.view.Info.Name, w.view.Errors, w.view.Retries)
+			if w.role != "dest" {
+				e.srcTrouble(why)
+			}
+			if w.role != "source" {
+				e.dstTrouble(why) // takes none of the engine's locks: safe under e.mu
+			}
+		}
 		if len(w.hist) < 2 {
 			continue
 		}
@@ -1967,6 +2065,24 @@ func (e *Engine) Snapshot() Snapshot {
 		FilesRescued: e.filesRescued.Load(),
 		Rescue:       e.opt.Rescue,
 		Peak:         float64frombits(e.peak.Load()),
+		Signed:       e.signed.Load(),
+		SigReused:    e.sigReused.Load(),
+		SignFailed:   e.signFailed.Load(),
+		SignTime:     time.Duration(e.signTime.Load()),
+		Signing:      e.opt.Signer != nil,
+		Mismatches:   e.mismatches.Load(),
+		HashDiffers:  e.hashDiffers.Load(),
+		ReadBack:     e.readBack.Load(),
+		Verified:     e.verified.Load(),
+		SrcRecords:   e.srcWritten.Load(),
+		SrcHad:       e.srcHad.Load(),
+		SrcHeld:      e.srcHeld.Load(),
+		SrcRefused:   e.srcRefused.Load(),
+		SrcProblem:   e.srcProblem.reason(),
+		DstProblem:   e.dstProblem.reason(),
+	}
+	if e.opt.Mismatches != nil {
+		s.MismatchFile = e.opt.Mismatches.Path()
 	}
 	if e.sweepFrom.Load() != 0 {
 		s.Sweep = int(e.sweeps.Load()) + 1
