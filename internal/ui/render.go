@@ -296,7 +296,8 @@ func (r *renderer) speedHeader() *line {
 	return l
 }
 
-// glyph is a cell filled to fraction f: ' ' . : #
+// glyph is a chart cell filled to fraction f: ' ', '.' (a third), ':' (two
+// thirds), '|' (full).
 func glyph(f float64) byte {
 	switch {
 	case f <= 0:
@@ -306,7 +307,7 @@ func glyph(f float64) byte {
 	case f < 2.0/3:
 		return ':'
 	}
-	return '#'
+	return '|'
 }
 
 type cell struct {

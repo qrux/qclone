@@ -525,3 +525,12 @@ func TestFileBarsAreDashes(t *testing.T) {
 		t.Errorf("file bar isn't drawn in dashes: %q", file)
 	}
 }
+
+// Chart cells: empty, '.' for a third, ':' for two thirds, '|' full.
+func TestChartGlyphs(t *testing.T) {
+	for f, want := range map[float64]byte{0: ' ', 0.2: '.', 0.5: ':', 0.9: '|', 1: '|'} {
+		if got := glyph(f); got != want {
+			t.Errorf("glyph(%v) = %q; want %q", f, got, want)
+		}
+	}
+}
