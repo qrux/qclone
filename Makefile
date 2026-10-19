@@ -82,6 +82,9 @@ $(B)/qclone: $(call objs,rel,$(CMD_SRC)) $(B)/rel/libqclone.a $(B)/qachunk/libqa
 $(B)/mkdemo: $(call objs,rel,$(DEMO_SRC)) $(B)/rel/libqclone.a $(B)/qachunk/libqachunk.a
 	@$(CC) -o $@ $^ $(LDLIBS_QC)
 
+$(B)/ceilings: $(call objs,rel,bench/ceilings.c) $(B)/rel/libqclone.a $(B)/qachunk/libqachunk.a
+	@$(CC) -o $@ $^ $(LDLIBS_QC)
+
 # One test binary per tests/<module>/ folder, in each sanitized variant.
 define TESTBIN
 $(B)/$(2)/tests/$(1): $(call objs,$(2),$(shell cd $(ROOT) && find tests/$(1) -name '*.c') tests/t.c) $(B)/$(2)/libqclone.a $(B)/qachunk/libqachunk.a $(if $(CMD_SRC),$(B)/qclone)
@@ -90,12 +93,19 @@ endef
 $(foreach t,$(TEST_DIRS),$(eval $(call TESTBIN,$(t),test,$(SAN_test))))
 $(foreach t,$(TEST_DIRS),$(eval $(call TESTBIN,$(t),race,$(SAN_race))))
 
+# qachunk's own tests, built by its Makefile into qclone's build: AES, BLAKE3's
+# official vectors, and the chunker's shared vectors (the ones RevFS checks too)
+$(B)/qachunk/test_qachunk: $(B)/qachunk/libqachunk.a
+	@$(MAKE) --no-print-directory -C $(QAC) $(B)/qachunk/test_qachunk O=$(B)/qachunk
+QAC_TEST = $(B)/qachunk/test_qachunk --blake3 $(QAC)/tests/vectors/blake3_test_vectors.json --vectors $(QAC)/tests/vectors/chunks.txt
+
 TESTS_test := $(addprefix $(B)/test/tests/,$(TEST_DIRS))
 TESTS_race := $(addprefix $(B)/race/tests/,$(TEST_DIRS))
 # copier's tests run first and alone: some time a simulated drive, and the
 # rest beside them load the machine enough to throw those timings off.
 RUN_TESTS = fail=0; for t in $(filter %/copier,$(1)); do QCLONE_BIN=$(B)/qclone $$t || fail=1; done; \
-            for t in $(filter-out %/copier,$(1)); do QCLONE_BIN=$(B)/qclone $$t || fail=1; done; exit $$fail
+            for t in $(filter-out %/copier,$(1)); do QCLONE_BIN=$(B)/qclone $$t || fail=1; done; \
+            if $(QAC_TEST) > /dev/null; then echo "ok   qachunk: AES, BLAKE3 and the shared chunk vectors"; else echo "FAIL qachunk"; fail=1; fi; exit $$fail
 
 .DEFAULT_GOAL := help
 .PHONY: help build test race demo demo-fixed demo-rescue demo-spinning install release brew-check \
@@ -112,11 +122,11 @@ build:
 ##   simulated degraded SSD, scans of temporary fixtures, the chunker's shared vectors). Copy
 ##   mode's tests run first, on their own: some time a simulated drive.
 test:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(MAKE) --no-print-directory -j8 $(B)/qclone $(TESTS_test) && $(call RUN_TESTS,$(TESTS_test))'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(MAKE) --no-print-directory -j8 $(B)/qclone $(TESTS_test) $(B)/qachunk/test_qachunk && $(call RUN_TESTS,$(TESTS_test))'
 
 ## race: every test again under the thread sanitizer (the C stand-in for Go's race detector)
 race:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(MAKE) --no-print-directory -j8 $(B)/qclone $(TESTS_race) && $(call RUN_TESTS,$(TESTS_race))'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(MAKE) --no-print-directory -j8 $(B)/qclone $(TESTS_race) $(B)/qachunk/test_qachunk && $(call RUN_TESTS,$(TESTS_race))'
 
 ## qachunk-sync: copy ~/proj/qrux/qachunk's committed main into vendor/qachunk (the one chunker
 ##   library, shared with RevFS), recording its commit in vendor/qachunk/.REV; commit the result
@@ -131,3 +141,13 @@ qachunk-check:
 ##   doesn't run them (that needs a Linux machine)
 linux-check:
 	@cd $(ROOT) && $(LOGGED) sh -c 'for t in x86_64-linux-gnu aarch64-linux-gnu; do $(MAKE) --no-print-directory CC="zig cc -target $$t" AR="zig ar" B=$(B)/linux-$$t SAN_test= $(B)/linux-$$t/qclone $(addprefix $(B)/linux-$$t/test/tests/,$(TEST_DIRS)) || exit 1; echo linux $$t: build OK; done'
+
+## ceilings DIR=/scratch/folder [FILES=2000] [SIZE=3145728] [HASH=goldilocks|toeplitz]: the
+##   v8 acceptance numbers (spec Behavior 6, T1 T3 T4 T5): makes a file set in
+##   DIR/qclone-ceilings (FILES x SIZE bytes, kept for reuse), measures the read ceiling and
+##   the CPU ceiling on uncached reads, then scans the set with build/qclone and judges it.
+##   T1's full shape is FILES=2000 SIZE=300000000 (about 600 GB written to DIR's disk).
+##   Logged by cleanlog, which redacts DIR's path.
+ceilings:
+	@test -n "$(DIR)" || { echo "usage: make ceilings DIR=/scratch/folder [FILES=2000] [SIZE=3145728] [HASH=goldilocks|toeplitz]"; exit 2; }
+	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qclone $(B)/ceilings && cleanlog -n $@ -- build/ceilings "$(DIR)" --files $(or $(FILES),2000) --size $(or $(SIZE),3145728) --hash $(or $(HASH),goldilocks)
