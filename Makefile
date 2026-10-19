@@ -75,7 +75,7 @@ demo-rescue:
 
 ## install: build, then copy qclone to ~/bin
 install:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && install -m 755 build/qclone ~/bin/ && echo installed ~/bin/qclone'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && install -m 755 build/qclone ~/bin/ && echo "installed ~/bin/qclone"'
 
 ## survey VOL=folder [LAYOUT=finder|unix]: how the files under a folder sit on their disk
 ##   (spec v6.2 5.2, a measurement): extents per file, the gaps between extents in disk
