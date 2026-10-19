@@ -188,7 +188,7 @@ its controller. If error correction runs on each flash die separately, more
 reads overlap it, and R climbs. If the controller recovers one read at a time,
 R stays low, and fresh reads keep most of the queue.
 
-## Spinning disks, layout, and hashes (v6)
+## Spinning disks and layout (v6)
 
 Each side is treated by what its disk says it is (IOKit's medium on macOS, the
 rotational bit on Linux; `--medium-src` and `--medium-dst` override it):
@@ -236,6 +236,104 @@ rotational bit on Linux; `--medium-src` and `--medium-dst` override it):
 - **`--survey FOLDER`** reports on the terminal, without copying or writing
   anything, how the files sit on their disk: extents per file, the gaps
   between them, and how far the layout's order is from disk order.
+
+## Scanning for duplicates, the mask study, and old records (v7.3)
+
+`--scan` and `--mask-study` write nothing in the folders they read: no data,
+no attribute, no tag, no temporary file, no access time (by default the
+volume must be mounted noatime or read-only). `--remove-revfs-xattrs`
+removes only `user.qrux.revfs.*` attributes, and only with `--apply`. qclone
+writes nothing to standard output except `--help` and `--version`; what it
+shows goes to the terminal, and with no terminal it shows nothing: the exit
+status says how it went.
+
+```
+qclone --scan [flags] FOLDER [FOLDER...]
+qclone --mask-study [flags] FOLDER [FOLDER...]
+qclone --remove-revfs-xattrs [--apply] [flags] FOLDER [FOLDER...]
+```
+
+- **What a scan reports**: whole-file duplication (contents with more than
+  one copy, every name counting) and chunk-level duplication, with the
+  FastCDC chunker RevFS will use (16, 64 and 256 KiB at normalization level
+  2), so the chunk figures predict what RevFS would store. Hard links and
+  clones count as copies but waste nothing they share on disk, edited clones
+  included (APFS; Btrfs and XFS on Linux; skipped where files can't share
+  blocks, such as HFS+). Two tables, by extension and by size, show where the
+  waste is. Folders on different disks are read at the same time; on one
+  disk, one after another. A spinning disk is read in disk order; an SSD with
+  copy mode's degraded-SSD heuristics.
+- **`--files-only`** reads only files whose size another file shares, and
+  says plainly that chunk sharing wasn't measured. Run a full scan once per
+  drive.
+- **`--duplog FILE`** writes every distinct content, with its size, its
+  copies and every path where it appeared, as JSON Lines. It's created
+  before anything is read (outside every folder scanned, never over a file
+  that exists) and written at the end. A scan stopped by Ctrl-C or by its
+  memory budget still writes it, marked partial in its first line. No hash
+  of any kind is in it.
+- **Memory**: everything is held in RAM, within `--buffer` (default: the
+  smaller of free and half of available memory), or the scan stops (exit 3).
+  An SSD needs a hold of at least 1 GiB inside the budget, so a budget under
+  1.25G is refused (exit 17); macOS often reports little free memory, so
+  give `--buffer` (8G, say).
+- **Records**: the scan counts the files and folders that carry v6.2's hash
+  records (by attribute name only), and prints the command that removes
+  them.
+
+The queries, in `queries/duplog/` (jq 1.6 or later; macOS 15 ships it):
+
+```
+jq -n -r -f queries/duplog/most-copies.jq DUPLOG
+jq -n -r -f queries/duplog/most-wasted.jq DUPLOG
+jq -n -r -f queries/duplog/biggest.jq DUPLOG
+```
+
+and the check that the tables are views of the log:
+
+```
+diff <(jq -n -c -f queries/duplog/tables.jq DUPLOG) <(jq -c -f queries/duplog/footer-tables.jq DUPLOG) && echo match
+```
+
+**The mask study** measures six candidate masks on real data and prints
+numbers only (no name, no path, nothing about a volume but its type), as a
+block to paste into chat. On a disk without the repo, run it by hand:
+
+```
+qclone --mask-study --buffer 8G /Volumes/SomeDisk/study-folder
+```
+
+If the volume isn't mounted noatime, qclone refuses (exit 10) and prints the
+`sudo mount -u -o noatime` command for it; run that and start again, or add
+`--ignore-noatime`. Copy the block from `--- qclone mask study 2 ---` to
+`--- end 32 lines ---`, or add `--create-fastcdc-mask-stats FILE` and copy the
+file.
+
+**Old records**: `qclone --remove-revfs-xattrs FOLDER` counts them;
+`--apply` removes them, from sources and from earlier copies alike. It never
+follows a symlink, touches no other attribute, and refuses a volume mounted
+read-only (exit 18).
+
+Exit status, for every mode:
+
+| Code | Meaning |
+|---|---|
+| 0 | done |
+| 1 | done, with errors (the error file lists them) |
+| 2 | bad usage |
+| 3 | `--scan` or `--mask-study` stopped at its memory budget; what it had is written, marked partial |
+| 4 | stopped by an internal error (details in the error file) |
+| 10 | a volume isn't mounted noatime (or read-only) |
+| 11 | an output would be inside a folder given |
+| 12 | `--duplog` or `--create-fastcdc-mask-stats` names a file that exists |
+| 13 | an output can't be created |
+| 14 | one folder given is inside another |
+| 15 | a folder given isn't a folder, or can't be opened |
+| 16 | flags that don't go together |
+| 17 | `--buffer` leaves no room for the SSD hold (give 1.25G or more) |
+| 18 | `--remove-revfs-xattrs` on a volume mounted read-only |
+| 19 to 22 | copy mode: a missing source, a destination that's a file, copying into itself, two sources to one place |
+| 130 | stopped (Ctrl-C, SIGTERM or SIGHUP) |
 
 ## The display
 
@@ -348,6 +446,9 @@ make demo        # ~1 GB copy on a simulated degraded SSD, to watch the tuner wo
 make demo-spinning # the same tree from a simulated spinning disk with weak spots,
                  # onto a destination treated as spinning: the three phases
 make survey VOL=/path/to/folder   # extents, gaps, and S against disk order
+make scan DIR=/path/to/folder BUFFER=8G   # the read-only duplication scan, logged
+make mask-study DIR=/path/to/folder BUFFER=8G   # the masks compared; the block lands in _logs
+make cdc-vectors # the chunker against its C reference
 make demo-fixed  # the same copy the way rclone does it: 4 files at once, one 1M read each
 make demo-rescue # a failing drive: a plain pass, then a --rescue pass
 make install     # copy qclone to ~/bin

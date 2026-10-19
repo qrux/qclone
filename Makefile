@@ -41,10 +41,12 @@ help:
 build:
 	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && echo built build/qclone and build/mkdemo'
 
-## test: go vet, then every test with the race detector (includes copies against a simulated
-##   degraded SSD; about 40 seconds)
+## test: go vet, then every test with the race detector (copies against a simulated degraded
+##   SSD, scans of a temporary fixture; about a minute and a half). Copy mode's tests run first,
+##   on their own: some time a simulated drive, and the scan's tests beside them load the
+##   machine enough to throw those timings off.
 test:
-	@cd $(ROOT) && $(LOGGED) sh -c 'go vet ./... && go test -trimpath -race -count=1 ./...'
+	@cd $(ROOT) && $(LOGGED) sh -c 'go vet ./... && go test -trimpath -race -count=1 ./internal/copier/ && go test -trimpath -race -count=1 $$(go list ./... | grep -v /internal/copier$$)'
 
 ## demo: copy about 1 GB of generated files with --simulate degraded, so you can watch the
 ##   display, the stuck reads and the tuner at work on a pretend failing SSD (about a
@@ -84,6 +86,22 @@ install:
 survey:
 	@test -n "$(VOL)" || { echo "usage: make survey VOL=/path/to/folder [LAYOUT=finder|unix]"; exit 2; }
 	@cd $(ROOT) && $(GOBUILD) -o build/qclone ./cmd/qclone && cleanlog -n $@ -- $(ONTTY) build/qclone --survey $(if $(LAYOUT),--layout $(LAYOUT)) "$(VOL)"
+
+## scan DIR=/path [DUPLOG=file] [BUFFER=8G] [IGNORE_NOATIME=1] [FILES_ONLY=1]: the read-only
+##   duplication scan (spec v7.3 section 5) of a folder: nothing in it changes. What the
+##   terminal shows (counts, totals, extensions, the folder's own path) reaches the log through
+##   script(1), since qclone writes nothing to stdout; logged by cleanlog, which redacts paths.
+##   DUPLOG lists every duplicated file by path; it must be outside DIR and not exist yet.
+scan:
+	@test -n "$(DIR)" || { echo "usage: make scan DIR=/path/to/folder [DUPLOG=file] [BUFFER=8G] [IGNORE_NOATIME=1] [FILES_ONLY=1]"; exit 2; }
+	@cd $(ROOT) && $(GOBUILD) -o build/qclone ./cmd/qclone && cleanlog -n $@ -- $(ONTTY) build/qclone --scan $(if $(FILES_ONLY),--files-only) $(if $(IGNORE_NOATIME),--ignore-noatime) $(if $(BUFFER),--buffer $(BUFFER)) $(if $(DUPLOG),--duplog "$(DUPLOG)") "$(DIR)"
+
+## mask-study DIR=/path [IGNORE_NOATIME=1] [BUFFER=8G]: read-only; compares FastCDC masks on
+##   DIR's files (spec v7.3 5.21). Numbers only, on the terminal, in the log, and in
+##   _logs/mask-study-<UTC stamp>.txt (the block to paste into chat).
+mask-study:
+	@test -n "$(DIR)" || { echo "usage: make mask-study DIR=/path/to/folder [IGNORE_NOATIME=1] [BUFFER=8G]"; exit 2; }
+	@cd $(ROOT) && $(GOBUILD) -o build/qclone ./cmd/qclone && cleanlog -n $@ -- $(ONTTY) build/qclone --mask-study $(if $(IGNORE_NOATIME),--ignore-noatime) $(if $(BUFFER),--buffer $(BUFFER)) --create-fastcdc-mask-stats _logs/mask-study-$$(date -u +%Y%m%d-%H%M%SZ).txt "$(DIR)"
 
 ## cdc-vectors: compile the C reference of the pinned FastCDC (spec v7.3 5.8) and diff its
 ##   cuts of the test vectors against the Go package's; also RevFS's chunker, once it

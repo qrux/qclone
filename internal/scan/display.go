@@ -268,10 +268,11 @@ func (s *Scan) summary(rep *report) {
 		}
 		s.say("root %d %s: %s, %s; disk %d (%s)", r.n, q(r.abs), profileWord(g), how, g.n, g.name)
 	}
-	s.say("%s files, %s folders, %s symlinks (not followed), %s other (not opened); %s mount points not entered%s; %s dataless files not read",
-		ui.Count(found), ui.Count(s.c.dirs.Load()), ui.Count(s.c.links.Load()),
-		ui.Count(s.c.fifos.Load()+s.c.sockets.Load()+s.c.devices.Load()+s.c.others.Load()),
-		ui.Count(s.c.mountsNotEntered.Load()+s.c.mountsNoAtime.Load()), noatimeNote(s.c.mountsNoAtime.Load()), ui.Count(s.c.dataless.Load()))
+	s.say("%s, %s, %s (not followed), %s (not opened); %s not entered%s; %s not read",
+		plural(int(found), "file"), plural(int(s.c.dirs.Load()), "folder"), plural(int(s.c.links.Load()), "symlink"),
+		plural(int(s.c.fifos.Load()+s.c.sockets.Load()+s.c.devices.Load()+s.c.others.Load()), "other entry"),
+		plural(int(s.c.mountsNotEntered.Load()+s.c.mountsNoAtime.Load()), "mount point"), noatimeNote(s.c.mountsNoAtime.Load()),
+		plural(int(s.c.dataless.Load()), "dataless file"))
 	took := s.readEnd.Sub(s.started)
 	avg := ""
 	if took > 0 {
@@ -297,10 +298,11 @@ func (s *Scan) summary(rep *report) {
 		}
 	}
 	s.say("access times: %s", strings.Join(at, "; "))
-	s.say("whole files: %s paths, %s files; %s contents; %s with copies; %s extra copies; %s wasted",
-		ui.Count(t.Paths), ui.Count(t.Inodes), ui.Count(t.Contents), ui.Count(t.Groups), ui.Count(t.ExtraCopies), ui.Bytes(t.WastedFiles))
-	s.say("  empty files: %s paths (one group, not counted above as waste)", ui.Count(t.EmptyPaths))
-	s.say("  hard links: %s extra paths (no space)", ui.Count(t.LinkPaths))
+	s.say("whole files: %s, %s; %s; %s with copies; %s; %s wasted",
+		plural(int(t.Paths), "path"), plural(int(t.Inodes), "file"), plural(int(t.Contents), "content"), ui.Count(t.Groups),
+		plural(int(t.ExtraCopies), "extra copy"), ui.Bytes(t.WastedFiles))
+	s.say("  empty files: %s (one group, wasting nothing)", plural(int(t.EmptyPaths), "path"))
+	s.say("  hard links: %s (no space)", plural(int(t.LinkPaths), "extra path"))
 	clone := fmt.Sprintf("  clones: %s whole (%s saved), %s edited or partial (%s saved)", ui.Count(t.Clones), ui.Bytes(t.CloneBytesWhole), ui.Count(t.EditedClones), ui.Bytes(t.CloneBytesEdited))
 	if t.CloneUnknown > 0 {
 		clone += fmt.Sprintf("; clone status unknown: %s files, %s counted as wasted", ui.Count(t.CloneUnknown), ui.Bytes(rep.cloneUnkB))
@@ -397,6 +399,10 @@ func noatimeNote(n int64) string {
 func plural(n int, word string) string {
 	if n == 1 {
 		return "1 " + word
+	}
+	switch {
+	case strings.HasSuffix(word, "copy"), strings.HasSuffix(word, "entry"):
+		return ui.Count(int64(n)) + " " + word[:len(word)-1] + "ies"
 	}
 	return ui.Count(int64(n)) + " " + word + "s"
 }
