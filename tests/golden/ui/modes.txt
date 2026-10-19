@@ -1,0 +1,2426 @@
+## scan 120x50 color=false
+ qclone   scan  /Users/q/Photos                                                                          elapsed 0:01:35
+========================================================================================================================
+ TOTAL  [########################################>................................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak        log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                       41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4401.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops cleanly and writes what was counted, marked partial; twice stops waiting for reads; three times quits now
+## scan 20x40 color=false
+ qclone   scan  ...h
+====================
+ TOTAL     44.9%  ET
+        10.2 GB of 2
+ SCAN   1,234 chu...
+        a second ...
+
+ SPEED  7.90 MB/s no
+  1.2k |           
+  1.1k |           
+    1k |           
+   987 |           
+   931 |          .
+   879 |          :
+   830 |          :
+   783 |          :
+   739 |          :
+   698 |          :
+   659 |          :
+   622 |          :
+   587 +- readers -
+     1 |          :
+       |          :
+     1 |          :
+
+ READS  16 flying + 
+ FLYING testing more
+ SLOW   12, holding 
+
+ SOURCE disk4  Samsu
+        read 7.90 MB
+ DEST   disk0  APPLE
+        write 7.90 M
+
+ FILES  31 reads on 
+  [--->......]  35.2
+  ... and 4 more
+
+ ERRORS 2 -> txt
+        last: rea...
+## scan 37x40 color=false
+ qclone   scan  ...hotos
+=====================================
+ TOTAL  [##>...]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finish
+  1.2k |                            
+  1.1k |                            
+    1k |                            
+   987 |                            
+   931 |                           .
+   879 |                           :
+   830 |                           :
+   783 |                           :
+   739 |                           :
+   698 |                           :
+   659 |                           :
+   622 |                           :
+   587 +------------------ readers -
+     1 |                           :
+       |                           :
+     1 |                           :
+
+ READS  16 flying + 12 slow + 3 tryin
+ FLYING testing more flying reads 8 -
+ SLOW   12, holding (next check in 40
+
+ SOURCE disk4  Samsung SSD 840 EVO 1T
+        read 7.90 MB/s, 31 ops/s of 2
+ DEST   disk0  APPLE SSD AP8192Z, App
+        write 7.90 MB/s, 31 ops/s  qu
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s    
+  ... and 4 more
+
+ ERRORS 2 -> ...qclone-errors.txt
+        last: read at byte 4194304...
+## scan 54x40 color=false
+ qclone   scan  /Users/q/Photos        elapsed 0:01:35
+======================================================
+ TOTAL  [##########>............]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   31
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8
+  1.2k |                                             
+  1.1k |                                             
+    1k |                                             
+   987 |                                             
+   931 |                                            .
+   879 |                                            :
+   830 |                                            :
+   783 |                                            :
+   739 |                                            :
+   698 |                                            :
+   659 |                                            :
+   622 |                                            :
+   587 +----------------------------------- readers -
+     1 |                                            :
+       |                                            :
+     1 |                                            :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuc
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s
+ SLOW   12, holding (next check in 40s)   last: more s
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each 
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s       2,200 MB /   3
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/pho...
+## scan 71x40 color=false
+ qclone   scan  /Users/q/Photos                         elapsed 0:01:35
+=======================================================================
+ TOTAL  [#################>......................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, n
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 M
+  1.2k |                                                              
+  1.1k |                                                              
+    1k |                                                              
+   987 |                                                              
+   931 |                                                             .
+   879 |                                                             :
+   830 |                                                             :
+   783 |                                                             :
+   739 |                                                             :
+   698 |                                                             :
+   659 |                                                             :
+   622 |                                                             :
+   587 +---------------------------------------------------- readers -
+     1 |                                                             :
+       |                                                             :
+     1 |                                                             :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring,
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 1
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  erro
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  an-....mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/...
+## scan 88x40 color=false
+ qclone   scan  /Users/q/Photos                                          elapsed 0:01:35
+========================================================================================
+ TOTAL  [#########################>...............................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak
+  1.2k |                                                                               
+  1.1k |                                                                               
+    1k |                                                                               
+   987 |                                                                               
+   931 |                                                                              .
+   879 |                                                                              :
+   830 |                                                                              :
+   783 |                                                                              :
+   739 |                                                                              :
+   698 |                                                                              :
+   659 |                                                                              :
+   622 |                                                                              :
+   587 +--------------------------------------------------------------------- readers -
+     1 |                                                                              :
+       |                                                                              :
+     1 |                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  .../an-old-tap...g-name.mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 t...
+## scan 105x40 color=false
+ qclone   scan  /Users/q/Photos                                                           elapsed 0:01:35
+=========================================================================================================
+ TOTAL  [#################################>........................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable o
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak
+  1.2k |                                                                                                
+  1.1k |                                                                                                
+    1k |                                                                                                
+   987 |                                                                                                
+   931 |                                                                                               .
+   879 |                                                                                               :
+   830 |                                                                                               :
+   783 |                                                                                               :
+   739 |                                                                                               :
+   698 |                                                                                               :
+   659 |                                                                                               :
+   622 |                                                                                               :
+   587 +-------------------------------------------------------------------------------------- readers -
+     1 |                                                                                               :
+       |                                                                                               :
+     1 |                                                                                               :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck        41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tap...g-name.mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+## scan 122x40 color=false
+ qclone   scan  /Users/q/Photos                                                                            elapsed 0:01:35
+==========================================================================================================================
+ TOTAL  [########################################>..................................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak          log scale, last 1s, 1s per column
+  1.2k |                                                                                                                 
+  1.1k |                                                                                                                 
+    1k |                                                                                                                 
+   987 |                                                                                                                 
+   931 |                                                                                                                .
+   879 |                                                                                                                :
+   830 |                                                                                                                :
+   783 |                                                                                                                :
+   739 |                                                                                                                :
+   698 |                                                                                                                :
+   659 |                                                                                                                :
+   622 |                                                                                                                :
+   587 +------------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                                :
+       |                                                                                                                :
+     1 |                                                                                                                :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                         41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+## scan 139x40 color=false
+ qclone   scan  /Users/q/Photos                                                                                             elapsed 0:01:35
+===========================================================================================================================================
+ TOTAL  [################################################>...........................................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak                           log scale, last 1s, 1s per column
+  1.2k |                                                                                                                                  
+  1.1k |                                                                                                                                  
+    1k |                                                                                                                                  
+   987 |                                                                                                                                  
+   931 |                                                                                                                                 .
+   879 |                                                                                                                                 :
+   830 |                                                                                                                                 :
+   783 |                                                                                                                                 :
+   739 |                                                                                                                                 :
+   698 |                                                                                                                                 :
+   659 |                                                                                                                                 :
+   622 |                                                                                                                                 :
+   587 +------------------------------------------------------------------------------------------------------------------------ readers -
+     1 |                                                                                                                                 :
+       |                                                                                                                                 :
+     1 |                                                                                                                                 :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                                          41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD   read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  ... and 3 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops cleanly and writes what was counted, marked partial; twice stops waiting for reads; three times quits now
+## scan 100x40 color=true
+[1;7m qclone [0m  [1mscan[0m  [1m2 folders[0m                                                            elapsed 0:01:35
+[90m====================================================================================================[0m
+[1;36m TOTAL  [0m[90m[[0m[1;33m###############################[0m[1;33m>[0m[90m.....................................[0m[90m][0m[1m   44.9%[0m  ETA 0:15:06
+        [1m10.2 GB[0m of 22.7 GB[90m   [0m[1m1,234[0m of 5,678 files[90m   [0m312 unique sizes, not read[90m (4.00 GB)[0m[90m   [0m[1;31m2 unreada[0m
+[1;36m SCAN   [0m1,234 chunks and more
+        a second line
+
+[1;36m SPEED  [0m[1;32m7.90 MB/s[0m now[33m (no read finished for 7s)[0m[90m   [0m[1m13.8 MB/s[0m avg[90m   [0m498 MB/s peak
+[90m  1.2k |[0m                                                                                          [1;32m [0m
+[90m  1.1k |[0m                                                                                          [1;32m [0m
+[90m    1k |[0m                                                                                          [1;32m [0m
+[90m   987 |[0m                                                                                          [1;32m [0m
+[90m   931 |[0m                                                                                          [1;32m.[0m
+[90m   879 |[0m                                                                                          [1;32m:[0m
+[90m   830 |[0m                                                                                          [1;32m:[0m
+[90m   783 |[0m                                                                                          [1;32m:[0m
+[90m   739 |[0m                                                                                          [1;32m:[0m
+[90m   698 |[0m                                                                                          [1;32m:[0m
+[90m   659 |[0m                                                                                          [1;32m:[0m
+[90m   622 |[0m                                                                                          [1;32m:[0m
+[90m   587 +--------------------------------------------------------------------------------- readers -[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+[90m       |[0m                                                                                          [36m:[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+
+[1;36m READS  [0m[1m16 flying + 12 slow + 3 trying x 256K[0m, 15 stuck   [90m41 regions quarantined, queue 32, measured[0m
+[1;36m FLYING [0mtesting [1;33mmore flying reads 8 -> 16[0m [8: 412 MB/s][1;33m [16: measuring, 398 MB/s][0m
+[1;36m SLOW   [0m12, holding[90m (next check in 40s)[0m[90m   last: [0mmore slow reads 12 -> 16: +1%, not worth it[90m, 35s ago[0m
+
+[1;36m SOURCE [0m[1mdisk4[0m  Samsung SSD 840 EVO 1TB, USB, SSD
+        read [1m7.90 MB/s[0m, 31 ops/s of 249K  412 ms each  queue 12.9[90m  errors 0  retries 0[0m
+[1;36m DEST   [0m[1mdisk0[0m  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write [1m7.90 MB/s[0m, 31 ops/s  queue 0.3[90m  errors 0  retries 0[0m
+
+[1;36m FILES  [0m31 reads on 5 files
+  [90m[[0m[90m-------[0m[90m>[0m[90m............[0m[90m][0m[90m  35.2%  [0m[90m  7.1 MB/s[0m[90m       2,200 MB /   3.4 GB  [0m[90m.../an-old-tape...ng-name.mov[0m
+[90m  ... and 4 more[0m
+
+[1;36m ERRORS [0m[1;31m2[0m -> [1m20261012-141530-qclone-errors.txt[0m
+        [90mlast: [0m[31mread at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)[0m
+## scan summary
+qclone: done in 0:01:35. Copied 10.2 GB in 1,234 files (avg 13.8 MB/s, peak 498 MB/s); 312 unchanged; 2 failed.
+qclone: ended at 16 flying reads and a slow lane of 12, x 256K, queue 32, measured, after 2 changes; up to 20 reads stuck at once.
+qclone: 2 errors, written to 20261012-141530-qclone-errors.txt
+## scan status
+qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  13.8 MB/s avg  16 flying + 12 slow + 3 trying x 256K  2 errors  1,234 chunks and more  a second line  ETA 0:15:06
+## scan done 120x50 color=false
+ qclone   scan  /Users/q/Photos                                                                          DONE in 0:01:35
+========================================================================================================================
+ TOTAL  [############################################>.......................................................]   44.9%
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  13.8 MB/s avg   498 MB/s peak                                                  log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                       41 regions quarantined, queue 32, measured
+ FLYING 16, after 2 changes   last: more flying reads 4 -> 8: +38%, kept, 55s ago
+ SLOW   12, after 0 changes   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4401.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+
+## scan canceled 120x50 color=false
+ qclone   scan  /Users/q/Photos                                                                    STOPPED after 0:01:35
+========================================================================================================================
+ TOTAL  [############################################>.......................................................]   44.9%
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   1,234 chunks and more
+        a second line
+
+ SPEED  13.8 MB/s avg   498 MB/s peak                                                  log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                       41 regions quarantined, queue 32, measured
+ FLYING 16, after 2 changes   last: more flying reads 4 -> 8: +38%, kept, 55s ago
+ SLOW   12, after 0 changes   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4401.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+
+## files-only 120x50 color=false
+ qclone   scan, files only  /Users/q/Photos                                                              elapsed 0:01:35
+========================================================================================================================
+ TOTAL  [########################################>................................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak        log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                       41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4401.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops cleanly and writes what was counted, marked partial; twice stops waiting for reads; three times quits now
+## files-only 20x40 color=false
+ qclone   scan, file
+====================
+ TOTAL     44.9%  ET
+        10.2 GB of 2
+ SCAN   memory 1 ...
+        a second ...
+
+ SPEED  7.90 MB/s no
+  1.2k |           
+  1.1k |           
+    1k |           
+   987 |           
+   931 |          .
+   879 |          :
+   830 |          :
+   783 |          :
+   739 |          :
+   698 |          :
+   659 |          :
+   622 |          :
+   587 +- readers -
+     1 |          :
+       |          :
+     1 |          :
+
+ READS  16 flying + 
+ FLYING testing more
+ SLOW   12, holding 
+
+ SOURCE disk4  Samsu
+        read 7.90 MB
+ DEST   disk0  APPLE
+        write 7.90 M
+
+ FILES  31 reads on 
+  [--->......]  35.2
+  ... and 4 more
+
+ ERRORS 2 -> txt
+        last: rea...
+## files-only 37x40 color=false
+ qclone   scan, files only  ...hotos
+=====================================
+ TOTAL  [##>...]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finish
+  1.2k |                            
+  1.1k |                            
+    1k |                            
+   987 |                            
+   931 |                           .
+   879 |                           :
+   830 |                           :
+   783 |                           :
+   739 |                           :
+   698 |                           :
+   659 |                           :
+   622 |                           :
+   587 +------------------ readers -
+     1 |                           :
+       |                           :
+     1 |                           :
+
+ READS  16 flying + 12 slow + 3 tryin
+ FLYING testing more flying reads 8 -
+ SLOW   12, holding (next check in 40
+
+ SOURCE disk4  Samsung SSD 840 EVO 1T
+        read 7.90 MB/s, 31 ops/s of 2
+ DEST   disk0  APPLE SSD AP8192Z, App
+        write 7.90 MB/s, 31 ops/s  qu
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s    
+  ... and 4 more
+
+ ERRORS 2 -> ...qclone-errors.txt
+        last: read at byte 4194304...
+## files-only 54x40 color=false
+ qclone   scan, files only  ...Photos  elapsed 0:01:35
+======================================================
+ TOTAL  [##########>............]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   31
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8
+  1.2k |                                             
+  1.1k |                                             
+    1k |                                             
+   987 |                                             
+   931 |                                            .
+   879 |                                            :
+   830 |                                            :
+   783 |                                            :
+   739 |                                            :
+   698 |                                            :
+   659 |                                            :
+   622 |                                            :
+   587 +----------------------------------- readers -
+     1 |                                            :
+       |                                            :
+     1 |                                            :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuc
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s
+ SLOW   12, holding (next check in 40s)   last: more s
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each 
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s       2,200 MB /   3
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/pho...
+## files-only 71x40 color=false
+ qclone   scan, files only  /Users/q/Photos             elapsed 0:01:35
+=======================================================================
+ TOTAL  [#################>......................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, n
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 M
+  1.2k |                                                              
+  1.1k |                                                              
+    1k |                                                              
+   987 |                                                              
+   931 |                                                             .
+   879 |                                                             :
+   830 |                                                             :
+   783 |                                                             :
+   739 |                                                             :
+   698 |                                                             :
+   659 |                                                             :
+   622 |                                                             :
+   587 +---------------------------------------------------- readers -
+     1 |                                                             :
+       |                                                             :
+     1 |                                                             :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring,
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 1
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  erro
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  an-....mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/...
+## files-only 88x40 color=false
+ qclone   scan, files only  /Users/q/Photos                              elapsed 0:01:35
+========================================================================================
+ TOTAL  [#########################>...............................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak
+  1.2k |                                                                               
+  1.1k |                                                                               
+    1k |                                                                               
+   987 |                                                                               
+   931 |                                                                              .
+   879 |                                                                              :
+   830 |                                                                              :
+   783 |                                                                              :
+   739 |                                                                              :
+   698 |                                                                              :
+   659 |                                                                              :
+   622 |                                                                              :
+   587 +--------------------------------------------------------------------- readers -
+     1 |                                                                              :
+       |                                                                              :
+     1 |                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  .../an-old-tap...g-name.mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 t...
+## files-only 105x40 color=false
+ qclone   scan, files only  /Users/q/Photos                                               elapsed 0:01:35
+=========================================================================================================
+ TOTAL  [#################################>........................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable o
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak
+  1.2k |                                                                                                
+  1.1k |                                                                                                
+    1k |                                                                                                
+   987 |                                                                                                
+   931 |                                                                                               .
+   879 |                                                                                               :
+   830 |                                                                                               :
+   783 |                                                                                               :
+   739 |                                                                                               :
+   698 |                                                                                               :
+   659 |                                                                                               :
+   622 |                                                                                               :
+   587 +-------------------------------------------------------------------------------------- readers -
+     1 |                                                                                               :
+       |                                                                                               :
+     1 |                                                                                               :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck        41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tap...g-name.mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+## files-only 122x40 color=false
+ qclone   scan, files only  /Users/q/Photos                                                                elapsed 0:01:35
+==========================================================================================================================
+ TOTAL  [########################################>..................................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak          log scale, last 1s, 1s per column
+  1.2k |                                                                                                                 
+  1.1k |                                                                                                                 
+    1k |                                                                                                                 
+   987 |                                                                                                                 
+   931 |                                                                                                                .
+   879 |                                                                                                                :
+   830 |                                                                                                                :
+   783 |                                                                                                                :
+   739 |                                                                                                                :
+   698 |                                                                                                                :
+   659 |                                                                                                                :
+   622 |                                                                                                                :
+   587 +------------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                                :
+       |                                                                                                                :
+     1 |                                                                                                                :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                         41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+## files-only 139x40 color=false
+ qclone   scan, files only  /Users/q/Photos                                                                                 elapsed 0:01:35
+===========================================================================================================================================
+ TOTAL  [################################################>...........................................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak                           log scale, last 1s, 1s per column
+  1.2k |                                                                                                                                  
+  1.1k |                                                                                                                                  
+    1k |                                                                                                                                  
+   987 |                                                                                                                                  
+   931 |                                                                                                                                 .
+   879 |                                                                                                                                 :
+   830 |                                                                                                                                 :
+   783 |                                                                                                                                 :
+   739 |                                                                                                                                 :
+   698 |                                                                                                                                 :
+   659 |                                                                                                                                 :
+   622 |                                                                                                                                 :
+   587 +------------------------------------------------------------------------------------------------------------------------ readers -
+     1 |                                                                                                                                 :
+       |                                                                                                                                 :
+     1 |                                                                                                                                 :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                                          41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD   read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  ... and 3 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops cleanly and writes what was counted, marked partial; twice stops waiting for reads; three times quits now
+## files-only 100x40 color=true
+[1;7m qclone [0m  [1mscan, files only[0m  [1m2 folders[0m                                                elapsed 0:01:35
+[90m====================================================================================================[0m
+[1;36m TOTAL  [0m[90m[[0m[1;33m###############################[0m[1;33m>[0m[90m.....................................[0m[90m][0m[1m   44.9%[0m  ETA 0:15:06
+        [1m10.2 GB[0m of 22.7 GB[90m   [0m[1m1,234[0m of 5,678 files[90m   [0m312 unique sizes, not read[90m (4.00 GB)[0m[90m   [0m[1;31m2 unreada[0m
+[1;36m SCAN   [0mmemory 1 GB and more
+        a second line
+
+[1;36m SPEED  [0m[1;32m7.90 MB/s[0m now[33m (no read finished for 7s)[0m[90m   [0m[1m13.8 MB/s[0m avg[90m   [0m498 MB/s peak
+[90m  1.2k |[0m                                                                                          [1;32m [0m
+[90m  1.1k |[0m                                                                                          [1;32m [0m
+[90m    1k |[0m                                                                                          [1;32m [0m
+[90m   987 |[0m                                                                                          [1;32m [0m
+[90m   931 |[0m                                                                                          [1;32m.[0m
+[90m   879 |[0m                                                                                          [1;32m:[0m
+[90m   830 |[0m                                                                                          [1;32m:[0m
+[90m   783 |[0m                                                                                          [1;32m:[0m
+[90m   739 |[0m                                                                                          [1;32m:[0m
+[90m   698 |[0m                                                                                          [1;32m:[0m
+[90m   659 |[0m                                                                                          [1;32m:[0m
+[90m   622 |[0m                                                                                          [1;32m:[0m
+[90m   587 +--------------------------------------------------------------------------------- readers -[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+[90m       |[0m                                                                                          [36m:[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+
+[1;36m READS  [0m[1m16 flying + 12 slow + 3 trying x 256K[0m, 15 stuck   [90m41 regions quarantined, queue 32, measured[0m
+[1;36m FLYING [0mtesting [1;33mmore flying reads 8 -> 16[0m [8: 412 MB/s][1;33m [16: measuring, 398 MB/s][0m
+[1;36m SLOW   [0m12, holding[90m (next check in 40s)[0m[90m   last: [0mmore slow reads 12 -> 16: +1%, not worth it[90m, 35s ago[0m
+
+[1;36m SOURCE [0m[1mdisk4[0m  Samsung SSD 840 EVO 1TB, USB, SSD
+        read [1m7.90 MB/s[0m, 31 ops/s of 249K  412 ms each  queue 12.9[90m  errors 0  retries 0[0m
+[1;36m DEST   [0m[1mdisk0[0m  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write [1m7.90 MB/s[0m, 31 ops/s  queue 0.3[90m  errors 0  retries 0[0m
+
+[1;36m FILES  [0m31 reads on 5 files
+  [90m[[0m[90m-------[0m[90m>[0m[90m............[0m[90m][0m[90m  35.2%  [0m[90m  7.1 MB/s[0m[90m       2,200 MB /   3.4 GB  [0m[90m.../an-old-tape...ng-name.mov[0m
+[90m  ... and 4 more[0m
+
+[1;36m ERRORS [0m[1;31m2[0m -> [1m20261012-141530-qclone-errors.txt[0m
+        [90mlast: [0m[31mread at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)[0m
+## files-only summary
+qclone: done in 0:01:35. Copied 10.2 GB in 1,234 files (avg 13.8 MB/s, peak 498 MB/s); 312 unchanged; 2 failed.
+qclone: ended at 16 flying reads and a slow lane of 12, x 256K, queue 32, measured, after 2 changes; up to 20 reads stuck at once.
+qclone: 2 errors, written to 20261012-141530-qclone-errors.txt
+## files-only status
+qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  13.8 MB/s avg  16 flying + 12 slow + 3 trying x 256K  2 errors  memory 1 GB and more  a second line  ETA 0:15:06
+## files-only done 120x50 color=false
+ qclone   scan, files only  /Users/q/Photos                                                              DONE in 0:01:35
+========================================================================================================================
+ TOTAL  [############################################>.......................................................]   44.9%
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  13.8 MB/s avg   498 MB/s peak                                                  log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                       41 regions quarantined, queue 32, measured
+ FLYING 16, after 2 changes   last: more flying reads 4 -> 8: +38%, kept, 55s ago
+ SLOW   12, after 0 changes   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4401.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+
+## files-only canceled 120x50 color=false
+ qclone   scan, files only  /Users/q/Photos                                                        STOPPED after 0:01:35
+========================================================================================================================
+ TOTAL  [############################################>.......................................................]   44.9%
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ SCAN   memory 1 GB and more
+        a second line
+
+ SPEED  13.8 MB/s avg   498 MB/s peak                                                  log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                       41 regions quarantined, queue 32, measured
+ FLYING 16, after 2 changes   last: more flying reads 4 -> 8: +38%, kept, 55s ago
+ SLOW   12, after 0 changes   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4401.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+
+## study 120x50 color=false
+ qclone   mask study  /Users/q/Photos                                                                    elapsed 0:01:35
+========================================================================================================================
+ TOTAL  [########################################>................................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak        log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                       41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4401.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops cleanly and writes what was counted, marked partial; twice stops waiting for reads; three times quits now
+## study 20x40 color=false
+ qclone   mask study
+====================
+ TOTAL     44.9%  ET
+        10.2 GB of 2
+ STUDY  6 mask ca...
+        a second ...
+
+ SPEED  7.90 MB/s no
+  1.2k |           
+  1.1k |           
+    1k |           
+   987 |           
+   931 |          .
+   879 |          :
+   830 |          :
+   783 |          :
+   739 |          :
+   698 |          :
+   659 |          :
+   622 |          :
+   587 +- readers -
+     1 |          :
+       |          :
+     1 |          :
+
+ READS  16 flying + 
+ FLYING testing more
+ SLOW   12, holding 
+
+ SOURCE disk4  Samsu
+        read 7.90 MB
+ DEST   disk0  APPLE
+        write 7.90 M
+
+ FILES  31 reads on 
+  [--->......]  35.2
+  ... and 4 more
+
+ ERRORS 2 -> txt
+        last: rea...
+## study 37x40 color=false
+ qclone   mask study  ...hotos
+=====================================
+ TOTAL  [##>...]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finish
+  1.2k |                            
+  1.1k |                            
+    1k |                            
+   987 |                            
+   931 |                           .
+   879 |                           :
+   830 |                           :
+   783 |                           :
+   739 |                           :
+   698 |                           :
+   659 |                           :
+   622 |                           :
+   587 +------------------ readers -
+     1 |                           :
+       |                           :
+     1 |                           :
+
+ READS  16 flying + 12 slow + 3 tryin
+ FLYING testing more flying reads 8 -
+ SLOW   12, holding (next check in 40
+
+ SOURCE disk4  Samsung SSD 840 EVO 1T
+        read 7.90 MB/s, 31 ops/s of 2
+ DEST   disk0  APPLE SSD AP8192Z, App
+        write 7.90 MB/s, 31 ops/s  qu
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s    
+  ... and 4 more
+
+ ERRORS 2 -> ...qclone-errors.txt
+        last: read at byte 4194304...
+## study 54x40 color=false
+ qclone   mask study  /Users/q/Photos  elapsed 0:01:35
+======================================================
+ TOTAL  [##########>............]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   31
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8
+  1.2k |                                             
+  1.1k |                                             
+    1k |                                             
+   987 |                                             
+   931 |                                            .
+   879 |                                            :
+   830 |                                            :
+   783 |                                            :
+   739 |                                            :
+   698 |                                            :
+   659 |                                            :
+   622 |                                            :
+   587 +----------------------------------- readers -
+     1 |                                            :
+       |                                            :
+     1 |                                            :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuc
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s
+ SLOW   12, holding (next check in 40s)   last: more s
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each 
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s       2,200 MB /   3
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/pho...
+## study 71x40 color=false
+ qclone   mask study  /Users/q/Photos                   elapsed 0:01:35
+=======================================================================
+ TOTAL  [#################>......................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, n
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 M
+  1.2k |                                                              
+  1.1k |                                                              
+    1k |                                                              
+   987 |                                                              
+   931 |                                                             .
+   879 |                                                             :
+   830 |                                                             :
+   783 |                                                             :
+   739 |                                                             :
+   698 |                                                             :
+   659 |                                                             :
+   622 |                                                             :
+   587 +---------------------------------------------------- readers -
+     1 |                                                             :
+       |                                                             :
+     1 |                                                             :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring,
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 1
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  erro
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  an-....mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/...
+## study 88x40 color=false
+ qclone   mask study  /Users/q/Photos                                    elapsed 0:01:35
+========================================================================================
+ TOTAL  [#########################>...............................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak
+  1.2k |                                                                               
+  1.1k |                                                                               
+    1k |                                                                               
+   987 |                                                                               
+   931 |                                                                              .
+   879 |                                                                              :
+   830 |                                                                              :
+   783 |                                                                              :
+   739 |                                                                              :
+   698 |                                                                              :
+   659 |                                                                              :
+   622 |                                                                              :
+   587 +--------------------------------------------------------------------- readers -
+     1 |                                                                              :
+       |                                                                              :
+     1 |                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [--->......]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  .../an-old-tap...g-name.mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 t...
+## study 105x40 color=false
+ qclone   mask study  /Users/q/Photos                                                     elapsed 0:01:35
+=========================================================================================================
+ TOTAL  [#################################>........................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable o
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak
+  1.2k |                                                                                                
+  1.1k |                                                                                                
+    1k |                                                                                                
+   987 |                                                                                                
+   931 |                                                                                               .
+   879 |                                                                                               :
+   830 |                                                                                               :
+   783 |                                                                                               :
+   739 |                                                                                               :
+   698 |                                                                                               :
+   659 |                                                                                               :
+   622 |                                                                                               :
+   587 +-------------------------------------------------------------------------------------- readers -
+     1 |                                                                                               :
+       |                                                                                               :
+     1 |                                                                                               :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck        41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tap...g-name.mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+## study 122x40 color=false
+ qclone   mask study  /Users/q/Photos                                                                      elapsed 0:01:35
+==========================================================================================================================
+ TOTAL  [########################################>..................................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak          log scale, last 1s, 1s per column
+  1.2k |                                                                                                                 
+  1.1k |                                                                                                                 
+    1k |                                                                                                                 
+   987 |                                                                                                                 
+   931 |                                                                                                                .
+   879 |                                                                                                                :
+   830 |                                                                                                                :
+   783 |                                                                                                                :
+   739 |                                                                                                                :
+   698 |                                                                                                                :
+   659 |                                                                                                                :
+   622 |                                                                                                                :
+   587 +------------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                                :
+       |                                                                                                                :
+     1 |                                                                                                                :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                         41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  ... and 4 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+## study 139x40 color=false
+ qclone   mask study  /Users/q/Photos                                                                                       elapsed 0:01:35
+===========================================================================================================================================
+ TOTAL  [################################################>...........................................................]   44.9%  ETA 0:15:06
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  7.90 MB/s now (no read finished for 7s)   13.8 MB/s avg   498 MB/s peak                           log scale, last 1s, 1s per column
+  1.2k |                                                                                                                                  
+  1.1k |                                                                                                                                  
+    1k |                                                                                                                                  
+   987 |                                                                                                                                  
+   931 |                                                                                                                                 .
+   879 |                                                                                                                                 :
+   830 |                                                                                                                                 :
+   783 |                                                                                                                                 :
+   739 |                                                                                                                                 :
+   698 |                                                                                                                                 :
+   659 |                                                                                                                                 :
+   622 |                                                                                                                                 :
+   587 +------------------------------------------------------------------------------------------------------------------------ readers -
+     1 |                                                                                                                                 :
+       |                                                                                                                                 :
+     1 |                                                                                                                                 :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                                          41 regions quarantined, queue 32, measured
+ FLYING testing more flying reads 8 -> 16 [8: 412 MB/s] [16: measuring, 398 MB/s]
+ SLOW   12, holding (next check in 40s)   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD   read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  ... and 3 more
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops cleanly and writes what was counted, marked partial; twice stops waiting for reads; three times quits now
+## study 100x40 color=true
+[1;7m qclone [0m  [1mmask study[0m  [1m2 folders[0m                                                      elapsed 0:01:35
+[90m====================================================================================================[0m
+[1;36m TOTAL  [0m[90m[[0m[1;33m###############################[0m[1;33m>[0m[90m.....................................[0m[90m][0m[1m   44.9%[0m  ETA 0:15:06
+        [1m10.2 GB[0m of 22.7 GB[90m   [0m[1m1,234[0m of 5,678 files[90m   [0m312 unique sizes, not read[90m (4.00 GB)[0m[90m   [0m[1;31m2 unreada[0m
+[1;36m STUDY  [0m6 mask candidates and more
+        a second line
+
+[1;36m SPEED  [0m[1;32m7.90 MB/s[0m now[33m (no read finished for 7s)[0m[90m   [0m[1m13.8 MB/s[0m avg[90m   [0m498 MB/s peak
+[90m  1.2k |[0m                                                                                          [1;32m [0m
+[90m  1.1k |[0m                                                                                          [1;32m [0m
+[90m    1k |[0m                                                                                          [1;32m [0m
+[90m   987 |[0m                                                                                          [1;32m [0m
+[90m   931 |[0m                                                                                          [1;32m.[0m
+[90m   879 |[0m                                                                                          [1;32m:[0m
+[90m   830 |[0m                                                                                          [1;32m:[0m
+[90m   783 |[0m                                                                                          [1;32m:[0m
+[90m   739 |[0m                                                                                          [1;32m:[0m
+[90m   698 |[0m                                                                                          [1;32m:[0m
+[90m   659 |[0m                                                                                          [1;32m:[0m
+[90m   622 |[0m                                                                                          [1;32m:[0m
+[90m   587 +--------------------------------------------------------------------------------- readers -[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+[90m       |[0m                                                                                          [36m:[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+
+[1;36m READS  [0m[1m16 flying + 12 slow + 3 trying x 256K[0m, 15 stuck   [90m41 regions quarantined, queue 32, measured[0m
+[1;36m FLYING [0mtesting [1;33mmore flying reads 8 -> 16[0m [8: 412 MB/s][1;33m [16: measuring, 398 MB/s][0m
+[1;36m SLOW   [0m12, holding[90m (next check in 40s)[0m[90m   last: [0mmore slow reads 12 -> 16: +1%, not worth it[90m, 35s ago[0m
+
+[1;36m SOURCE [0m[1mdisk4[0m  Samsung SSD 840 EVO 1TB, USB, SSD
+        read [1m7.90 MB/s[0m, 31 ops/s of 249K  412 ms each  queue 12.9[90m  errors 0  retries 0[0m
+[1;36m DEST   [0m[1mdisk0[0m  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write [1m7.90 MB/s[0m, 31 ops/s  queue 0.3[90m  errors 0  retries 0[0m
+
+[1;36m FILES  [0m31 reads on 5 files
+  [90m[[0m[90m-------[0m[90m>[0m[90m............[0m[90m][0m[90m  35.2%  [0m[90m  7.1 MB/s[0m[90m       2,200 MB /   3.4 GB  [0m[90m.../an-old-tape...ng-name.mov[0m
+[90m  ... and 4 more[0m
+
+[1;36m ERRORS [0m[1;31m2[0m -> [1m20261012-141530-qclone-errors.txt[0m
+        [90mlast: [0m[31mread at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)[0m
+## study summary
+qclone: done in 0:01:35. Copied 10.2 GB in 1,234 files (avg 13.8 MB/s, peak 498 MB/s); 312 unchanged; 2 failed.
+qclone: ended at 16 flying reads and a slow lane of 12, x 256K, queue 32, measured, after 2 changes; up to 20 reads stuck at once.
+qclone: 2 errors, written to 20261012-141530-qclone-errors.txt
+## study status
+qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  13.8 MB/s avg  16 flying + 12 slow + 3 trying x 256K  2 errors  6 mask candidates and more  a second line  ETA 0:15:06
+## study done 120x50 color=false
+ qclone   mask study  /Users/q/Photos                                                                    DONE in 0:01:35
+========================================================================================================================
+ TOTAL  [############################################>.......................................................]   44.9%
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  13.8 MB/s avg   498 MB/s peak                                                  log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                       41 regions quarantined, queue 32, measured
+ FLYING 16, after 2 changes   last: more flying reads 4 -> 8: +38%, kept, 55s ago
+ SLOW   12, after 0 changes   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4401.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+
+## study canceled 120x50 color=false
+ qclone   mask study  /Users/q/Photos                                                              STOPPED after 0:01:35
+========================================================================================================================
+ TOTAL  [############################################>.......................................................]   44.9%
+        10.2 GB of 22.7 GB   1,234 of 5,678 files   312 unique sizes, not read (4.00 GB)   2 unreadable or changed
+ STUDY  6 mask candidates and more
+        a second line
+
+ SPEED  13.8 MB/s avg   498 MB/s peak                                                  log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ READS  16 flying + 12 slow + 3 trying x 256K, 15 stuck                       41 regions quarantined, queue 32, measured
+ FLYING 16, after 2 changes   last: more flying reads 4 -> 8: +38%, kept, 55s ago
+ SLOW   12, after 0 changes   last: more slow reads 12 -> 16: +1%, not worth it, 35s ago
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  31 reads on 5 files
+  [------->............]  35.2%    7.1 MB/s       2,200 MB /   3.4 GB  video/2009/an-old-tape-rip-with-a-long-name.mov
+  [>...................]   4.0%     wait 4s          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4401.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
+  [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+
+## remove 120x50 color=false
+ qclone   remove-revfs-xattrs  /Users/q/Photos                                                           elapsed 0:01:35
+========================================================================================================================
+ TOTAL  [#####################>..............................................................................]   21.7%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   498,000,000 entries/s peak
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops after the entry in hand; what was removed stays removed, and a rerun finishes
+## remove 20x40 color=false
+ qclone   remove-rev
+====================
+ TOTAL     21.7%
+        1,234 entrie
+ XATTRS records o...
+        a second ...
+
+ SPEED  7,900,000 en
+  1.2k |           
+  1.1k |           
+    1k |           
+   987 |           
+   931 |          .
+   879 |          :
+   830 |          :
+   783 |          :
+   739 |          :
+   698 |          :
+   659 |          :
+   622 |          :
+   587 +- readers -
+     1 |          :
+       |          :
+     1 |          :
+
+ SOURCE disk4  Samsu
+        read 7.90 MB
+ DEST   disk0  APPLE
+        write 7.90 M
+
+ FILES  working on
+  .../IMG_4400.CR2
+
+ ERRORS 2 -> txt
+        last: rea...
+ Ctrl-C stops aft...
+## remove 37x40 color=false
+ qclone   remove-revfs-xattrs  ...hot
+=====================================
+ TOTAL  [###>.............]   21.7%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no r
+  1.2k |                            
+  1.1k |                            
+    1k |                            
+   987 |                            
+   931 |                           .
+   879 |                           :
+   830 |                           :
+   783 |                           :
+   739 |                           :
+   698 |                           :
+   659 |                           :
+   622 |                           :
+   587 +------------------ readers -
+     1 |                           :
+       |                           :
+     1 |                           :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1T
+        read 7.90 MB/s, 31 ops/s of 2
+ DEST   disk0  APPLE SSD AP8192Z, App
+        write 7.90 MB/s, 31 ops/s  qu
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> ...qclone-errors.txt
+        last: read at byte 4194304...
+ Ctrl-C stops after the entry in h...
+## remove 54x40 color=false
+ qclone   remove-revfs-xattrs  ...hotos
+======================================================
+ TOTAL  [#######>..........................]   21.7%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 
+  1.2k |                                             
+  1.1k |                                             
+    1k |                                             
+   987 |                                             
+   931 |                                            .
+   879 |                                            :
+   830 |                                            :
+   783 |                                            :
+   739 |                                            :
+   698 |                                            :
+   659 |                                            :
+   622 |                                            :
+   587 +----------------------------------- readers -
+     1 |                                            :
+       |                                            :
+     1 |                                            :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each 
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/pho...
+ Ctrl-C stops after the entry in hand; what was rem...
+## remove 71x40 color=false
+ qclone   remove-revfs-xattrs  /Users/q/Photos          elapsed 0:01:35
+=======================================================================
+ TOTAL  [###########>.......................................]   21.7%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 
+  1.2k |                                                              
+  1.1k |                                                              
+    1k |                                                              
+   987 |                                                              
+   931 |                                                             .
+   879 |                                                             :
+   830 |                                                             :
+   783 |                                                             :
+   739 |                                                             :
+   698 |                                                             :
+   659 |                                                             :
+   622 |                                                             :
+   587 +---------------------------------------------------- readers -
+     1 |                                                             :
+       |                                                             :
+     1 |                                                             :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  erro
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/...
+ Ctrl-C stops after the entry in hand; what was removed stays remove...
+## remove 88x40 color=false
+ qclone   remove-revfs-xattrs  /Users/q/Photos                           elapsed 0:01:35
+========================================================================================
+ TOTAL  [##############>.....................................................]   21.7%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   4
+  1.2k |                                                                               
+  1.1k |                                                                               
+    1k |                                                                               
+   987 |                                                                               
+   931 |                                                                              .
+   879 |                                                                              :
+   830 |                                                                              :
+   783 |                                                                              :
+   739 |                                                                              :
+   698 |                                                                              :
+   659 |                                                                              :
+   622 |                                                                              :
+   587 +--------------------------------------------------------------------- readers -
+     1 |                                                                              :
+       |                                                                              :
+     1 |                                                                              :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 t...
+ Ctrl-C stops after the entry in hand; what was removed stays removed, and a rerun fi...
+## remove 105x40 color=false
+ qclone   remove-revfs-xattrs  /Users/q/Photos                                            elapsed 0:01:35
+=========================================================================================================
+ TOTAL  [##################>..................................................................]   21.7%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   498,000,000 entrie
+  1.2k |                                                                                                
+  1.1k |                                                                                                
+    1k |                                                                                                
+   987 |                                                                                                
+   931 |                                                                                               .
+   879 |                                                                                               :
+   830 |                                                                                               :
+   783 |                                                                                               :
+   739 |                                                                                               :
+   698 |                                                                                               :
+   659 |                                                                                               :
+   622 |                                                                                               :
+   587 +-------------------------------------------------------------------------------------- readers -
+     1 |                                                                                               :
+       |                                                                                               :
+     1 |                                                                                               :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops after the entry in hand; what was removed stays removed, and a rerun finishes
+## remove 122x40 color=false
+ qclone   remove-revfs-xattrs  /Users/q/Photos                                                             elapsed 0:01:35
+==========================================================================================================================
+ TOTAL  [######################>...............................................................................]   21.7%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   498,000,000 entries/s peak
+  1.2k |                                                                                                                 
+  1.1k |                                                                                                                 
+    1k |                                                                                                                 
+   987 |                                                                                                                 
+   931 |                                                                                                                .
+   879 |                                                                                                                :
+   830 |                                                                                                                :
+   783 |                                                                                                                :
+   739 |                                                                                                                :
+   698 |                                                                                                                :
+   659 |                                                                                                                :
+   622 |                                                                                                                :
+   587 +------------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                                :
+       |                                                                                                                :
+     1 |                                                                                                                :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops after the entry in hand; what was removed stays removed, and a rerun finishes
+## remove 139x40 color=false
+ qclone   remove-revfs-xattrs  /Users/q/Photos                                                                              elapsed 0:01:35
+===========================================================================================================================================
+ TOTAL  [#########################>.............................................................................................]   21.7%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   498,000,000 entries/s peak
+  1.2k |                                                                                                                                  
+  1.1k |                                                                                                                                  
+    1k |                                                                                                                                  
+   987 |                                                                                                                                  
+   931 |                                                                                                                                 .
+   879 |                                                                                                                                 :
+   830 |                                                                                                                                 :
+   783 |                                                                                                                                 :
+   739 |                                                                                                                                 :
+   698 |                                                                                                                                 :
+   659 |                                                                                                                                 :
+   622 |                                                                                                                                 :
+   587 +------------------------------------------------------------------------------------------------------------------------ readers -
+     1 |                                                                                                                                 :
+       |                                                                                                                                 :
+     1 |                                                                                                                                 :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD   read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops after the entry in hand; what was removed stays removed, and a rerun finishes
+## remove 100x40 color=true
+[1;7m qclone [0m  [1mremove-revfs-xattrs[0m  [1m2 folders[0m                                             elapsed 0:01:35
+[90m====================================================================================================[0m
+[1;36m TOTAL  [0m[90m[[0m[1;32m#################[0m[1;32m>[0m[90m..............................................................[0m[90m][0m[1m   21.7%[0m
+        [1m1,234[0m entries of 5,678
+[1;36m XATTRS [0mrecords on 3 files and more
+        a second line
+
+[1;36m SPEED  [0m[1;32m7,900,000 entries/s[0m now[33m (no read finished for 7s)[0m[90m   [0m[1m13,800,000 entries/s[0m avg[90m   [0m498,000,000 e[0m
+[90m  1.2k |[0m                                                                                          [1;32m [0m
+[90m  1.1k |[0m                                                                                          [1;32m [0m
+[90m    1k |[0m                                                                                          [1;32m [0m
+[90m   987 |[0m                                                                                          [1;32m [0m
+[90m   931 |[0m                                                                                          [1;32m.[0m
+[90m   879 |[0m                                                                                          [1;32m:[0m
+[90m   830 |[0m                                                                                          [1;32m:[0m
+[90m   783 |[0m                                                                                          [1;32m:[0m
+[90m   739 |[0m                                                                                          [1;32m:[0m
+[90m   698 |[0m                                                                                          [1;32m:[0m
+[90m   659 |[0m                                                                                          [1;32m:[0m
+[90m   622 |[0m                                                                                          [1;32m:[0m
+[90m   587 +--------------------------------------------------------------------------------- readers -[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+[90m       |[0m                                                                                          [36m:[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+
+[1;36m SOURCE [0m[1mdisk4[0m  Samsung SSD 840 EVO 1TB, USB, SSD
+        read [1m7.90 MB/s[0m, 31 ops/s of 249K  412 ms each  queue 12.9[90m  errors 0  retries 0[0m
+[1;36m DEST   [0m[1mdisk0[0m  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write [1m7.90 MB/s[0m, 31 ops/s  queue 0.3[90m  errors 0  retries 0[0m
+
+[1;36m FILES  [0mworking on
+  Photos/2019/IMG_4400.CR2
+
+[1;36m ERRORS [0m[1;31m2[0m -> [1m20261012-141530-qclone-errors.txt[0m
+        [90mlast: [0m[31mread at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)[0m
+[90m Ctrl-C stops after the entry in hand; what was removed stays removed, and a rerun finishes[0m
+## remove summary
+qclone: done in 0:01:35. Copied 10.2 GB in 1,234 files (avg 13.8 MB/s, peak 498 MB/s); 312 unchanged; 2 failed.
+qclone: ended at 16 flying reads and a slow lane of 12, x 256K, queue 32, measured, after 2 changes; up to 20 reads stuck at once.
+qclone: 2 errors, written to 20261012-141530-qclone-errors.txt
+## remove status
+qclone remove-revfs-xattrs 0:01:35  1,234 entries  7,900,000 entries/s now  13,800,000 entries/s avg  records on 3 files and more  a second line  2 errors
+## remove done 120x50 color=false
+ qclone   remove-revfs-xattrs  /Users/q/Photos                                                           DONE in 0:01:35
+========================================================================================================================
+ TOTAL  [####################################################################################################]    100%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  13,800,000 entries/s avg   498,000,000 entries/s peak                          log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+
+## remove canceled 120x50 color=false
+ qclone   remove-revfs-xattrs  /Users/q/Photos                                                     STOPPED after 0:01:35
+========================================================================================================================
+ TOTAL  [#####################>..............................................................................]   21.7%
+        1,234 entries of 5,678
+ XATTRS records on 3 files and more
+        a second line
+
+ SPEED  13,800,000 entries/s avg   498,000,000 entries/s peak                          log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+
+## survey 120x50 color=false
+ qclone   survey  /Users/q/Photos                                                                        elapsed 0:01:35
+========================================================================================================================
+ TOTAL  [#####################>..............................................................................]   21.7%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   498,000,000 entries/s peak
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops
+## survey 20x40 color=false
+ qclone   survey  ..
+====================
+ TOTAL     21.7%
+        1,234 entrie
+ SURVEY file syst...
+        a second ...
+
+ SPEED  7,900,000 en
+  1.2k |           
+  1.1k |           
+    1k |           
+   987 |           
+   931 |          .
+   879 |          :
+   830 |          :
+   783 |          :
+   739 |          :
+   698 |          :
+   659 |          :
+   622 |          :
+   587 +- readers -
+     1 |          :
+       |          :
+     1 |          :
+
+ SOURCE disk4  Samsu
+        read 7.90 MB
+ DEST   disk0  APPLE
+        write 7.90 M
+
+ FILES  working on
+  .../IMG_4400.CR2
+
+ ERRORS 2 -> txt
+        last: rea...
+ Ctrl-C stops
+## survey 37x40 color=false
+ qclone   survey  ...hotos
+=====================================
+ TOTAL  [###>.............]   21.7%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no r
+  1.2k |                            
+  1.1k |                            
+    1k |                            
+   987 |                            
+   931 |                           .
+   879 |                           :
+   830 |                           :
+   783 |                           :
+   739 |                           :
+   698 |                           :
+   659 |                           :
+   622 |                           :
+   587 +------------------ readers -
+     1 |                           :
+       |                           :
+     1 |                           :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1T
+        read 7.90 MB/s, 31 ops/s of 2
+ DEST   disk0  APPLE SSD AP8192Z, App
+        write 7.90 MB/s, 31 ops/s  qu
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> ...qclone-errors.txt
+        last: read at byte 4194304...
+ Ctrl-C stops
+## survey 54x40 color=false
+ qclone   survey  /Users/q/Photos      elapsed 0:01:35
+======================================================
+ TOTAL  [#######>..........................]   21.7%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 
+  1.2k |                                             
+  1.1k |                                             
+    1k |                                             
+   987 |                                             
+   931 |                                            .
+   879 |                                            :
+   830 |                                            :
+   783 |                                            :
+   739 |                                            :
+   698 |                                            :
+   659 |                                            :
+   622 |                                            :
+   587 +----------------------------------- readers -
+     1 |                                            :
+       |                                            :
+     1 |                                            :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each 
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/pho...
+ Ctrl-C stops
+## survey 71x40 color=false
+ qclone   survey  /Users/q/Photos                       elapsed 0:01:35
+=======================================================================
+ TOTAL  [###########>.......................................]   21.7%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 
+  1.2k |                                                              
+  1.1k |                                                              
+    1k |                                                              
+   987 |                                                              
+   931 |                                                             .
+   879 |                                                             :
+   830 |                                                             :
+   783 |                                                             :
+   739 |                                                             :
+   698 |                                                             :
+   659 |                                                             :
+   622 |                                                             :
+   587 +---------------------------------------------------- readers -
+     1 |                                                             :
+       |                                                             :
+     1 |                                                             :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  erro
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/...
+ Ctrl-C stops
+## survey 88x40 color=false
+ qclone   survey  /Users/q/Photos                                        elapsed 0:01:35
+========================================================================================
+ TOTAL  [##############>.....................................................]   21.7%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   4
+  1.2k |                                                                               
+  1.1k |                                                                               
+    1k |                                                                               
+   987 |                                                                               
+   931 |                                                                              .
+   879 |                                                                              :
+   830 |                                                                              :
+   783 |                                                                              :
+   739 |                                                                              :
+   698 |                                                                              :
+   659 |                                                                              :
+   622 |                                                                              :
+   587 +--------------------------------------------------------------------- readers -
+     1 |                                                                              :
+       |                                                                              :
+     1 |                                                                              :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 t...
+ Ctrl-C stops
+## survey 105x40 color=false
+ qclone   survey  /Users/q/Photos                                                         elapsed 0:01:35
+=========================================================================================================
+ TOTAL  [##################>..................................................................]   21.7%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   498,000,000 entrie
+  1.2k |                                                                                                
+  1.1k |                                                                                                
+    1k |                                                                                                
+   987 |                                                                                                
+   931 |                                                                                               .
+   879 |                                                                                               :
+   830 |                                                                                               :
+   783 |                                                                                               :
+   739 |                                                                                               :
+   698 |                                                                                               :
+   659 |                                                                                               :
+   622 |                                                                                               :
+   587 +-------------------------------------------------------------------------------------- readers -
+     1 |                                                                                               :
+       |                                                                                               :
+     1 |                                                                                               :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops
+## survey 122x40 color=false
+ qclone   survey  /Users/q/Photos                                                                          elapsed 0:01:35
+==========================================================================================================================
+ TOTAL  [######################>...............................................................................]   21.7%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   498,000,000 entries/s peak
+  1.2k |                                                                                                                 
+  1.1k |                                                                                                                 
+    1k |                                                                                                                 
+   987 |                                                                                                                 
+   931 |                                                                                                                .
+   879 |                                                                                                                :
+   830 |                                                                                                                :
+   783 |                                                                                                                :
+   739 |                                                                                                                :
+   698 |                                                                                                                :
+   659 |                                                                                                                :
+   622 |                                                                                                                :
+   587 +------------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                                :
+       |                                                                                                                :
+     1 |                                                                                                                :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops
+## survey 139x40 color=false
+ qclone   survey  /Users/q/Photos                                                                                           elapsed 0:01:35
+===========================================================================================================================================
+ TOTAL  [#########################>.............................................................................................]   21.7%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  7,900,000 entries/s now (no read finished for 7s)   13,800,000 entries/s avg   498,000,000 entries/s peak
+  1.2k |                                                                                                                                  
+  1.1k |                                                                                                                                  
+    1k |                                                                                                                                  
+   987 |                                                                                                                                  
+   931 |                                                                                                                                 .
+   879 |                                                                                                                                 :
+   830 |                                                                                                                                 :
+   783 |                                                                                                                                 :
+   739 |                                                                                                                                 :
+   698 |                                                                                                                                 :
+   659 |                                                                                                                                 :
+   622 |                                                                                                                                 :
+   587 +------------------------------------------------------------------------------------------------------------------------ readers -
+     1 |                                                                                                                                 :
+       |                                                                                                                                 :
+     1 |                                                                                                                                 :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD   read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+ Ctrl-C stops
+## survey 100x40 color=true
+[1;7m qclone [0m  [1msurvey[0m  [1m2 folders[0m                                                          elapsed 0:01:35
+[90m====================================================================================================[0m
+[1;36m TOTAL  [0m[90m[[0m[1;32m#################[0m[1;32m>[0m[90m..............................................................[0m[90m][0m[1m   21.7%[0m
+        [1m1,234[0m entries of 5,678
+[1;36m SURVEY [0mfile system apfs and more
+        a second line
+
+[1;36m SPEED  [0m[1;32m7,900,000 entries/s[0m now[33m (no read finished for 7s)[0m[90m   [0m[1m13,800,000 entries/s[0m avg[90m   [0m498,000,000 e[0m
+[90m  1.2k |[0m                                                                                          [1;32m [0m
+[90m  1.1k |[0m                                                                                          [1;32m [0m
+[90m    1k |[0m                                                                                          [1;32m [0m
+[90m   987 |[0m                                                                                          [1;32m [0m
+[90m   931 |[0m                                                                                          [1;32m.[0m
+[90m   879 |[0m                                                                                          [1;32m:[0m
+[90m   830 |[0m                                                                                          [1;32m:[0m
+[90m   783 |[0m                                                                                          [1;32m:[0m
+[90m   739 |[0m                                                                                          [1;32m:[0m
+[90m   698 |[0m                                                                                          [1;32m:[0m
+[90m   659 |[0m                                                                                          [1;32m:[0m
+[90m   622 |[0m                                                                                          [1;32m:[0m
+[90m   587 +--------------------------------------------------------------------------------- readers -[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+[90m       |[0m                                                                                          [36m:[0m
+[90m     1 |[0m                                                                                          [36m:[0m
+
+[1;36m SOURCE [0m[1mdisk4[0m  Samsung SSD 840 EVO 1TB, USB, SSD
+        read [1m7.90 MB/s[0m, 31 ops/s of 249K  412 ms each  queue 12.9[90m  errors 0  retries 0[0m
+[1;36m DEST   [0m[1mdisk0[0m  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write [1m7.90 MB/s[0m, 31 ops/s  queue 0.3[90m  errors 0  retries 0[0m
+
+[1;36m FILES  [0mworking on
+  Photos/2019/IMG_4400.CR2
+
+[1;36m ERRORS [0m[1;31m2[0m -> [1m20261012-141530-qclone-errors.txt[0m
+        [90mlast: [0m[31mread at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)[0m
+[90m Ctrl-C stops[0m
+## survey summary
+qclone: done in 0:01:35. Copied 10.2 GB in 1,234 files (avg 13.8 MB/s, peak 498 MB/s); 312 unchanged; 2 failed.
+qclone: ended at 16 flying reads and a slow lane of 12, x 256K, queue 32, measured, after 2 changes; up to 20 reads stuck at once.
+qclone: 2 errors, written to 20261012-141530-qclone-errors.txt
+## survey status
+qclone survey 0:01:35  1,234 entries  7,900,000 entries/s now  13,800,000 entries/s avg  file system apfs and more  a second line  2 errors
+## survey done 120x50 color=false
+ qclone   survey  /Users/q/Photos                                                                        DONE in 0:01:35
+========================================================================================================================
+ TOTAL  [####################################################################################################]    100%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  13,800,000 entries/s avg   498,000,000 entries/s peak                          log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+
+## survey canceled 120x50 color=false
+ qclone   survey  /Users/q/Photos                                                                  STOPPED after 0:01:35
+========================================================================================================================
+ TOTAL  [#####################>..............................................................................]   21.7%
+        1,234 entries of 5,678
+ SURVEY file system apfs and more
+        a second line
+
+ SPEED  13,800,000 entries/s avg   498,000,000 entries/s peak                          log scale, last 1s, 1s per column
+  1.2k |                                                                                                               
+  1.1k |                                                                                                               
+    1k |                                                                                                               
+   987 |                                                                                                               
+   931 |                                                                                                              .
+   879 |                                                                                                              :
+   830 |                                                                                                              :
+   783 |                                                                                                              :
+   739 |                                                                                                              :
+   698 |                                                                                                              :
+   659 |                                                                                                              :
+   622 |                                                                                                              :
+   587 +----------------------------------------------------------------------------------------------------- readers -
+     1 |                                                                                                              :
+       |                                                                                                              :
+     1 |                                                                                                              :
+
+ SOURCE disk4  Samsung SSD 840 EVO 1TB, USB, SSD
+        read 7.90 MB/s, 31 ops/s of 249K  412 ms each  queue 12.9  errors 0  retries 0
+ DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD
+        write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
+
+ FILES  working on
+  Photos/2019/IMG_4400.CR2
+
+ ERRORS 2 -> 20261012-141530-qclone-errors.txt
+        last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
+

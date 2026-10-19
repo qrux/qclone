@@ -18,8 +18,18 @@
 
 #define QC_PRINTF(f, a) __attribute__((format(printf, f, a)))
 #define QC_UNUSED __attribute__((unused))
-#define QC_MIN(a, b) ((a) < (b) ? (a) : (b))
-#define QC_MAX(a, b) ((a) > (b) ? (a) : (b))
+/* Each argument is evaluated once, so QC_MAX(end, command()) runs command
+ * once, as Go's max(end, command()) does. */
+#define QC_CAT2_(a, b) a##b
+#define QC_CAT_(a, b) QC_CAT2_(a, b)
+#define QC_MINMAX_(a, b, op, n)                                                \
+	({                                                                         \
+		__auto_type QC_CAT_(qa_, n) = (a);                                     \
+		__auto_type QC_CAT_(qb_, n) = (b);                                     \
+		QC_CAT_(qa_, n) op QC_CAT_(qb_, n) ? QC_CAT_(qa_, n) : QC_CAT_(qb_, n); \
+	})
+#define QC_MIN(a, b) QC_MINMAX_(a, b, <, __COUNTER__)
+#define QC_MAX(a, b) QC_MINMAX_(a, b, >, __COUNTER__)
 #define QC_LEN(a) (sizeof(a) / sizeof((a)[0]))
 
 /* --- memory: out of memory is fatal (Go's runtime does the same) ------- */

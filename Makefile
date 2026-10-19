@@ -39,7 +39,7 @@ QAC     := $(ROOT)/vendor/qachunk
 MACHINE := $(shell $(CC) -dumpmachine 2>/dev/null)
 CFLAGS_QC = $(OPT) -g -std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Wno-missing-field-initializers \
             $(WERROR) -D_DARWIN_C_SOURCE -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 \
-            -I$(ROOT)/src -I$(B)/qachunk/include \
+            -iquote$(ROOT)/src -I$(B)/qachunk/include \
             -DQCLONE_VERSION='"$(or $(BUILD_VERSION),dev)"' \
             -ffile-prefix-map=$(ROOT)/=qclone/
 ifneq (,$(findstring darwin,$(MACHINE)))
@@ -56,14 +56,17 @@ LIB_SRC  := $(shell cd $(ROOT) && find src -name '*.c' ! -path 'src/cmd/*' | sor
 CMD_SRC  := $(shell cd $(ROOT) && find src/cmd/qclone -name '*.c' 2>/dev/null | sort)
 DEMO_SRC := $(shell cd $(ROOT) && find src/cmd/mkdemo -name '*.c' 2>/dev/null | sort)
 HDRS     := $(shell cd $(ROOT) && find src -name '*.h')
+# our headers are found by -iquote, so a module named like a system header
+# (src/dispatch/dispatch.h, Apple's <dispatch/dispatch.h>) shadows nothing
+TEST_HDRS := $(shell cd $(ROOT) && find tests -name '*.h')
 TEST_DIRS := $(shell cd $(ROOT) && find tests -mindepth 1 -maxdepth 1 -type d ! -name vectors ! -name golden | sed 's|tests/||' | sort)
 
 # $(call objs,variant,sources): the object files for a variant (rel, test, race).
 objs = $(patsubst %.c,$(B)/$(1)/obj/%.o,$(2))
 
 define VARIANT
-$(B)/$(1)/obj/%.o: $(ROOT)/%.c $(addprefix $(ROOT)/,$(HDRS)) $(B)/qachunk/libqachunk.a
-	@mkdir -p $$(dir $$@) && $$(CC) $$(CFLAGS_QC) $(2) -I$(ROOT)/tests -DQCLONE_REPO='"$(ROOT)"' -c -o $$@ $$<
+$(B)/$(1)/obj/%.o: $(ROOT)/%.c $(addprefix $(ROOT)/,$(HDRS) $(TEST_HDRS)) $(B)/qachunk/libqachunk.a
+	@mkdir -p $$(dir $$@) && $$(CC) $$(CFLAGS_QC) $(2) -iquote$(ROOT)/tests -DQCLONE_REPO='"$(ROOT)"' -c -o $$@ $$<
 $(B)/$(1)/libqclone.a: $(call objs,$(1),$(LIB_SRC))
 	@rm -f $$@ && $$(AR) rcs $$@ $$^
 endef

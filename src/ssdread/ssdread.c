@@ -71,6 +71,7 @@ struct ssdread {
 	rfile *ready_head, *ready_tail;
 
 	int target, active;
+	int busy_workers; /* workers holding a file right now */
 	uint64_t unfinished;
 	ssr_short shortfall, shortfall_seen;
 	bool shortfall_flag;
@@ -177,6 +178,25 @@ static rfile *ready_pop(ssdread *r)
 	return f;
 }
 
+/* Takes f off the ready list (a file that ends while waiting for a worker). */
+static void ready_remove(ssdread *r, rfile *f)
+{
+	if (!f->ready_queued)
+		return;
+	rfile *prev = NULL;
+	for (rfile *g = r->ready_head; g; prev = g, g = g->next)
+		if (g == f) {
+			if (prev)
+				prev->next = f->next;
+			else
+				r->ready_head = f->next;
+			if (r->ready_tail == f)
+				r->ready_tail = prev;
+			break;
+		}
+	f->ready_queued = false;
+}
+
 static rfile *queue_pop(ssdread *r)
 {
 	rfile *f = r->q_head;
@@ -202,6 +222,7 @@ static void try_finish(ssdread *r, rfile *f, rfvec *done)
 	for (int k = 0; k < f->n; k++)
 		if (slot_at(f, k, r->o.window)->state == SL_FLY)
 			return;
+	ready_remove(r, f);
 	for (int k = 0; k < f->n; k++)
 		r->free_stack[r->nfree++] = slot_at(f, k, r->o.window)->buf;
 	f->n = 0;
@@ -270,19 +291,17 @@ static bool work_left(ssdread *r)
 	return false;
 }
 
-/* Which limit stopped the reader from issuing a read just now. */
+/* Which limit stopped the reader from issuing a read just now. Workers are
+ * behind only when every one is busy and files are waiting for one; a file
+ * whose bytes just came in, with a worker free, is a moment from being
+ * taken. */
 static ssr_short why_short(ssdread *r)
 {
-	bool workers = false, could_extend = false;
-	for (rfile *f = r->open_head; f; f = f->next_open) {
-		if (f->state != F_OPEN)
-			continue;
-		if (f->n == r->o.window && f->n > 0 && slot_at(f, 0, r->o.window)->state == SL_DONE)
-			workers = true;
-		if (f->n > 0 && f->n < r->o.window && f->next_req < f->size)
+	bool could_extend = false;
+	for (rfile *f = r->open_head; f; f = f->next_open)
+		if (f->state == F_OPEN && f->n > 0 && f->n < r->o.window && f->next_req < f->size)
 			could_extend = true;
-	}
-	if (workers)
+	if (r->ready_head && r->busy_workers >= r->o.workers)
 		return SSR_SHORT_WORKERS;
 	if (r->q_head && r->open >= r->o.open_cap)
 		return SSR_SHORT_CAP;
@@ -377,13 +396,16 @@ static void issue_and_read(ssdread *r, rfile *f, rfvec *done)
 		r->bytes_read += (uint64_t)got;
 	pthread_cond_broadcast(&r->c_read);
 	if (got < 0) {
+		/* End the file before letting go of the lock: another of its reads
+		 * may fail meanwhile and finish it, and f is not ours to touch after
+		 * end_file. */
 		s->failed = true;
+		end_file(r, f, SSR_FAIL_READ, &err, done);
 		if (r->o.trouble) {
 			pthread_mutex_unlock(&r->m);
 			r->o.trouble(r->o.ctx, "a read failed");
 			pthread_mutex_lock(&r->m);
 		}
-		end_file(r, f, SSR_FAIL_READ, &err, done);
 		return;
 	}
 	s->got = (uint32_t)got;
@@ -489,6 +511,7 @@ static void *worker_main(void *arg)
 			break;
 		rfile *f = ready_pop(r);
 		f->in_worker = true;
+		r->busy_workers++;
 		while (f->state == F_OPEN && !atomic_load(&r->stopped) && f->n > 0 &&
 		       slot_at(f, 0, r->o.window)->state == SL_DONE) {
 			slot *s = slot_at(f, 0, r->o.window);
@@ -520,6 +543,7 @@ static void *worker_main(void *arg)
 				break;
 			}
 		}
+		r->busy_workers--;
 		if (f) {
 			f->in_worker = false;
 			if (f->state == F_OPEN && f->cursor == f->size)
