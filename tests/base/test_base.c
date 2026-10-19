@@ -45,6 +45,8 @@ TEST(path_parts)
 	free(s);
 	CHECK_STR(s = path_join("", "x"), "x");
 	free(s);
+	CHECK_STR(s = path_join("", ""), "");
+	free(s);
 }
 
 TEST(sbuf_and_strvec)
@@ -70,9 +72,9 @@ TEST(qerr_formats)
 {
 	qerr e;
 	qerr_sys(&e, ENOENT, "open", "/x");
-	CHECK_STR(e.msg, "open /x: No such file or directory");
+	CHECK_STR(e.msg, "open /x: no such file or directory");
 	qerr_wrap(&e, "root %d", 2);
-	CHECK_STR(e.msg, "root 2: open /x: No such file or directory");
+	CHECK_STR(e.msg, "root 2: open /x: no such file or directory");
 	CHECK_INT(e.code, ENOENT);
 }
 

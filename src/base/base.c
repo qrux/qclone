@@ -187,9 +187,29 @@ int qerr_set(qerr *e, int code, const char *fmt, ...)
 	return -1;
 }
 
+const char *errno_text(int code, char out[128])
+{
+	char buf[128];
+#if defined(__GLIBC__) && defined(_GNU_SOURCE)
+	const char *s = strerror_r(code, buf, sizeof buf);
+#else
+	const char *s = strerror_r(code, buf, sizeof buf) == 0 ? buf : "";
+#endif
+	if (s[0] == 0 || str_has_prefix(s, "Unknown error")) {
+		snprintf(out, 128, "errno %d", code);
+		return out;
+	}
+	snprintf(out, 128, "%s", s);
+	/* Go's mkerrors: lowercase the first letter unless the second is a capital */
+	if (out[0] >= 'A' && out[0] <= 'Z' && out[1] >= 'a' && out[1] <= 'z')
+		out[0] = (char)(out[0] + ('a' - 'A'));
+	return out;
+}
+
 int qerr_sys(qerr *e, int code, const char *op, const char *path)
 {
-	return qerr_set(e, code, "%s %s: %s", op, path, strerror(code));
+	char t[128];
+	return qerr_set(e, code, "%s %s: %s", op, path, errno_text(code, t));
 }
 
 int qerr_wrap(qerr *e, const char *fmt, ...)
@@ -645,6 +665,8 @@ char *path_clean(const char *p)
 
 char *path_join(const char *a, const char *b)
 {
+	if (a[0] == 0 && b[0] == 0)
+		return xstrdup("");
 	if (a[0] == 0)
 		return path_clean(b);
 	if (b[0] == 0)

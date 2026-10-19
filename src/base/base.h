@@ -99,7 +99,10 @@ typedef struct {
 } qerr;
 
 int qerr_set(qerr *e, int code, const char *fmt, ...) QC_PRINTF(3, 4);
-/* "<op> <path>: <strerror(code)>", code saved; returns -1. */
+/* An errno's text as Go prints it: strerror's, with the first letter
+ * lowercased unless the second is a capital ("no such file or directory"). */
+const char *errno_text(int code, char out[128]);
+/* "<op> <path>: <errno_text(code)>", code saved; returns -1. */
 int qerr_sys(qerr *e, int code, const char *op, const char *path);
 /* Puts "<prefix>: " in front of the message; returns -1. */
 int qerr_wrap(qerr *e, const char *fmt, ...) QC_PRINTF(2, 3);
@@ -202,7 +205,7 @@ static inline uint64_t hash_u64(uint64_t x)
 
 /* --- paths, as Go's path/filepath on Unix ------------------------------- */
 
-char *path_join(const char *a, const char *b); /* cleaned */
+char *path_join(const char *a, const char *b); /* cleaned; "" when both are empty, as Go */
 char *path_clean(const char *p);
 char *path_base(const char *p);
 char *path_dir(const char *p);
