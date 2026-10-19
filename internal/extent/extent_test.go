@@ -41,9 +41,17 @@ func TestMapsAFile(t *testing.T) {
 }
 
 func TestMerge(t *testing.T) {
-	got := Merge([]Extent{{0, 100, 10}, {10, 110, 5}, {15, 500, 5}, {20, 505, 0}, {20, 505, 1}})
-	want := []Extent{{0, 100, 15}, {15, 500, 6}}
+	got := Merge([]Extent{{0, 100, 10, 0}, {10, 110, 5, 0}, {15, 500, 5, 0}, {20, 505, 0, 0}, {20, 505, 1, 0}})
+	want := []Extent{{0, 100, 15, 0}, {15, 500, 6, 0}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// Merge keeps extents with different flags apart.
+func TestMergeKeepsFlagsApart(t *testing.T) {
+	es := Merge([]Extent{{0, 100, 10, 0}, {10, 110, 10, FlagShared}, {20, 120, 10, FlagShared}})
+	if len(es) != 2 || es[1].Length != 20 || es[1].Flags != FlagShared {
+		t.Fatalf("merged to %+v", es)
 	}
 }

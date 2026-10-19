@@ -1,4 +1,4 @@
-package copier
+package dispatch
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 // flight, 90-100k with 32), and past the real limit only the wait grows.
 
 var (
-	calibrateBudget = 5 * time.Second        // how long to look for fresh data before settling for 32
+	CalibrateBudget = 5 * time.Second        // how long to look for fresh data before settling for 32
 	calibrateStep   = 150 * time.Millisecond // per count of reads in flight
 	calibrateSettle = 30 * time.Millisecond  // of each step, not counted
 	calibrateCounts = []int{1, 2, 4, 8, 12, 16, 24, 32, 48, 64}
@@ -23,17 +23,17 @@ var (
 
 const calibrateRead = 4 << 10
 
-// measureQueue sets Q before copying starts. It takes files from the walk,
-// opening them for the copy as usual, and reads the first 4 KiB of each until
+// measureQueue sets Q before reading starts. It takes files from the walk,
+// starting them as usual, and reads the first 4 KiB of each until
 // one comes back fast; then it measures on that file (calibrate). Nothing else
-// is in flight meanwhile. With no fresh data within calibrateBudget, Q stays
+// is in flight meanwhile. With no fresh data within CalibrateBudget, Q stays
 // at 32.
-func (e *Engine) measureQueue(ctx context.Context, open *[]*region, walkDone *bool) {
-	deadline := time.Now().Add(calibrateBudget)
+func (d *Dispatcher) measureQueue(ctx context.Context, open *[]*Region, walkDone *bool) {
+	deadline := time.Now().Add(CalibrateBudget)
 	var b []byte
-	buf := alignedBuf(&b, calibrateRead)
+	buf := AlignedBuf(&b, calibrateRead)
 	for time.Now().Before(deadline) && ctx.Err() == nil {
-		f, done := e.q.tryPop(time.Now())
+		f, done := d.q.TryPop(time.Now())
 		if f == nil {
 			if done {
 				*walkDone = true
@@ -42,21 +42,21 @@ func (e *Engine) measureQueue(ctx context.Context, open *[]*region, walkDone *bo
 			select {
 			case <-ctx.Done():
 				return
-			case <-e.q.kick:
-			case <-time.After(dispatchTick):
+			case <-d.q.kick:
+			case <-time.After(DispatchTick):
 			}
 			continue
 		}
-		*open = append(*open, e.startFile(f)...)
-		if f.size < calibrateRead || e.open(f) != nil {
+		*open = append(*open, d.startFile(f)...)
+		if f.Size < calibrateRead || d.c.Open(f) != nil {
 			continue
 		}
 		t0 := time.Now()
-		if _, err := e.readAt(f, buf, 0); err != nil || time.Since(t0) > e.stuckAfter {
+		if _, err := d.c.ReadAt(f, buf, 0); err != nil || time.Since(t0) > d.stuckAfter {
 			continue
 		}
-		if q, ok := e.calibrate(ctx, f); ok {
-			e.setQueue(q, "measured")
+		if q, ok := d.calibrate(ctx, f); ok {
+			d.SetQueue(q, "measured")
 		}
 		return
 	}
@@ -66,8 +66,8 @@ func (e *Engine) measureQueue(ctx context.Context, open *[]*region, walkDone *bo
 // count of reads in flight in calibrateCounts, and returns the smallest count
 // that gets 95% of the best rate seen. ok is false if any read took longer
 // than StuckAfter (not fresh data after all) or failed.
-func (e *Engine) calibrate(ctx context.Context, f *file) (q int, ok bool) {
-	blocks := uint64(min(f.size, 64<<20) / calibrateRead)
+func (d *Dispatcher) calibrate(ctx context.Context, f *File) (q int, ok bool) {
+	blocks := uint64(min(f.Size, 64<<20) / calibrateRead)
 	if blocks == 0 {
 		return 0, false
 	}
@@ -86,7 +86,7 @@ func (e *Engine) calibrate(ctx context.Context, f *file) (q int, ok bool) {
 			go func() {
 				defer wg.Done()
 				var b []byte
-				buf := alignedBuf(&b, calibrateRead)
+				buf := AlignedBuf(&b, calibrateRead)
 				for {
 					select {
 					case <-stop:
@@ -95,12 +95,12 @@ func (e *Engine) calibrate(ctx context.Context, f *file) (q int, ok bool) {
 					}
 					off := int64(next.Add(1)*2654435761%blocks) * calibrateRead
 					t0 := time.Now()
-					if _, err := e.readAt(f, buf, off); err != nil {
+					if _, err := d.c.ReadAt(f, buf, off); err != nil {
 						bad.Store(true)
 						return
 					}
 					t1 := time.Now()
-					if t1.Sub(t0) > e.stuckAfter {
+					if t1.Sub(t0) > d.stuckAfter {
 						bad.Store(true)
 					}
 					if !t1.Before(from) && t1.Before(to) {

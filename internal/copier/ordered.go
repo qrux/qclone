@@ -30,6 +30,7 @@ import (
 	"syscall"
 	"time"
 
+	"qclone/internal/dispatch"
 	"qclone/internal/extent"
 	"qclone/internal/nocache"
 	"qclone/internal/tag"
@@ -214,7 +215,7 @@ func (w *orderedWriter) room(inflight, n int64) bool {
 // chunks of where the writer is, past the buffer's budget too, so the writer
 // can't wait on a buffer full of later files. Further ahead, the budget
 // holds (room says whether the buffer has room for one more read).
-func (w *orderedWriter) headRegion(chunk int64, room bool) *region {
+func (w *orderedWriter) headRegion(chunk int64, room bool) *dispatch.Region {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.started {
@@ -224,12 +225,13 @@ func (w *orderedWriter) headRegion(chunk int64, room bool) *region {
 		if f.failed.Load() || f.canceled.Load() {
 			continue // the writer will settle it and move on
 		}
-		for _, r := range f.regions {
-			if r.exhausted() || r.left.Load() == 0 {
+		for _, r := range f.dp.Regions() {
+			if r.Exhausted() || r.Left() == 0 {
 				continue
 			}
-			near := len(r.todo) > 0 && r.todo[0].Off < w.bufs[f].cursor+headDepth*chunk
-			if r.inflight.Load() < headDepth && (room || near) {
+			off, ok := r.NextOff()
+			near := ok && off < w.bufs[f].cursor+headDepth*chunk
+			if r.Inflight() < headDepth && (room || near) {
 				return r
 			}
 			return nil // its next bytes are on their way, or it's too far ahead for the budget
@@ -237,6 +239,14 @@ func (w *orderedWriter) headRegion(chunk int64, room bool) *region {
 		return nil // all read: what's next for the writer is in flight or buffered
 	}
 	return nil
+}
+
+// Ahead is the dispatcher's hook (dispatch.Ahead): the writer's next bytes
+// go ahead of every lane, and the rest is read ahead only while the buffer
+// has room.
+func (w *orderedWriter) Ahead(chunk, inflight int64) (*dispatch.Region, bool) {
+	room := w.room(inflight, chunk)
+	return w.headRegion(chunk, room), room
 }
 
 // roomLocked is room for a caller that holds w.mu.

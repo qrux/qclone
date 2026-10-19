@@ -2,6 +2,7 @@ package xattr
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -58,5 +59,36 @@ func TestSetGetListRemoveCopy(t *testing.T) {
 	// Directories carry them too.
 	if err := Set(dir, "user.qrux.test.dir", []byte("d")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A symlink's own attributes, never its target's: on Linux through the l
+// calls, on macOS through XATTR_NOFOLLOW (spec qclone-v7.3 7.4, 10.17).
+func TestSymlinkNotFollowed(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "target")
+	os.WriteFile(f, []byte("x"), 0o644)
+	if err := Set(f, "user.qrux.revfs.v", []byte("1")); err != nil {
+		t.Skip("no extended attributes here:", err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(f, link); err != nil {
+		t.Fatal(err)
+	}
+	names, err := List(link)
+	if err != nil && !errors.Is(err, ErrNotSupported) {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		if n == "user.qrux.revfs.v" {
+			t.Fatal("listing the link listed its target's attributes")
+		}
+	}
+	if _, err := Get(link, "user.qrux.revfs.v"); err == nil {
+		t.Fatal("reading the link read its target's attribute")
+	}
+	Remove(link, "user.qrux.revfs.v")
+	if v, err := Get(f, "user.qrux.revfs.v"); err != nil || string(v) != "1" {
+		t.Fatal("removing from the link removed the target's attribute")
 	}
 }

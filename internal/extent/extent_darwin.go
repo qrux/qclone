@@ -25,7 +25,7 @@ import (
 	"syscall"
 )
 
-func of(f *os.File, size int64) ([]Extent, error) {
+func of(f *os.File, size int64, _ bool) ([]Extent, error) {
 	var es []Extent
 	fd := C.int(f.Fd())
 	for off := int64(0); off < size; {

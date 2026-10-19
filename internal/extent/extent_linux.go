@@ -13,14 +13,15 @@ const (
 	fsIocFiemap      = 0xC020660B
 	fiemapFlagSync   = 0x1
 	fiemapExtentLast = 0x1
-	fiemapUnknown    = 0x2 // FIEMAP_EXTENT_UNKNOWN: no location yet (delayed allocation)
 	headerSize       = 32
 	extentSize       = 56
 	perCall          = 256
 )
 
-// of uses FIEMAP, in calls of up to 256 extents.
-func of(f *os.File, size int64) ([]Extent, error) {
+// of uses FIEMAP, in calls of up to 256 extents, with FIEMAP_FLAG_SYNC when
+// sync is set. Each extent keeps its flags.
+func of(f *os.File, size int64, sync bool) ([]Extent, error) {
+	callFlags := fiemapCallFlags(sync)
 	var es []Extent
 	buf := make([]byte, headerSize+perCall*extentSize)
 	for start := uint64(0); start < uint64(size); {
@@ -29,7 +30,7 @@ func of(f *os.File, size int64) ([]Extent, error) {
 		}
 		binary.LittleEndian.PutUint64(buf[0:], start)
 		binary.LittleEndian.PutUint64(buf[8:], uint64(size)-start)
-		binary.LittleEndian.PutUint32(buf[16:], fiemapFlagSync)
+		binary.LittleEndian.PutUint32(buf[16:], callFlags)
 		binary.LittleEndian.PutUint32(buf[24:], perCall)
 		if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), fsIocFiemap, uintptr(unsafe.Pointer(&buf[0]))); e != 0 {
 			if e == syscall.ENOTSUP || e == syscall.EOPNOTSUPP || e == syscall.ENOTTY {
@@ -50,9 +51,7 @@ func of(f *os.File, size int64) ([]Extent, error) {
 				Length:   int64(binary.LittleEndian.Uint64(x[16:])),
 			}
 			flags := binary.LittleEndian.Uint32(x[40:])
-			if flags&fiemapUnknown != 0 {
-				return nil, ErrNoMap
-			}
+			e.Flags = flags &^ fiemapExtentLast
 			if e.Logical+e.Length > size {
 				e.Length = size - e.Logical
 			}
@@ -65,4 +64,12 @@ func of(f *os.File, size int64) ([]Extent, error) {
 		}
 	}
 	return es, nil
+}
+
+// fiemapCallFlags is the request's fm_flags: FIEMAP_FLAG_SYNC only for sync.
+func fiemapCallFlags(sync bool) uint32 {
+	if sync {
+		return fiemapFlagSync
+	}
+	return 0
 }

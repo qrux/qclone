@@ -47,6 +47,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"qclone/internal/dispatch"
 	"qclone/internal/extent"
 	"qclone/internal/nocache"
 	"qclone/internal/rate"
@@ -298,15 +299,15 @@ func (e *Engine) sweepAll(ctx context.Context, writerDone <-chan struct{}) {
 func (e *Engine) sweepPlan(ctx context.Context) []*file {
 	var files []*file
 	for {
-		f, done := e.q.tryPop(time.Now())
-		if f == nil {
+		df, done := e.d.Queue().TryPop(time.Now())
+		if df == nil {
 			if done || ctx.Err() != nil {
 				break
 			}
-			time.Sleep(dispatchTick)
+			time.Sleep(dispatch.DispatchTick)
 			continue
 		}
-		files = append(files, f)
+		files = append(files, fileOf(df))
 	}
 	mapper, _ := e.opt.Sim.(sim.Mapper)
 	var unmapped int64 = 1 << 62 // files the disk won't map go after the rest, in S order

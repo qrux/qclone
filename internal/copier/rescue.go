@@ -342,6 +342,7 @@ func (e *Engine) prepare(f *file) {
 	}
 	if n := f.doneSet.total(); n > 0 {
 		f.done.Add(n)
+		f.dp.AddDone(n)
 		e.bytesDone.Add(n)
 		e.bytesResumed.Add(n)
 	}

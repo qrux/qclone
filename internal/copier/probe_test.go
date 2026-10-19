@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"qclone/internal/dispatch"
 	"qclone/internal/plan"
 	"qclone/internal/sim"
 	"qclone/internal/tuner"
@@ -52,13 +53,9 @@ func TestChunkIsOneCommand(t *testing.T) {
 	}
 }
 
-// Slow work never gets the reserve: 8 slots, or half a queue of 16 or less.
+// Slow work never gets the reserve (dispatch's TestReserve has the numbers):
+// R stays under Q less the reserve whatever --slow-lane asks for.
 func TestReserve(t *testing.T) {
-	for q, want := range map[int64]int64{1: 0, 2: 1, 5: 2, 8: 4, 12: 6, 16: 8, 17: 8, 32: 8, 256: 8} {
-		if got := reserve(q); got != want {
-			t.Errorf("reserve(%d) = %d; want %d", q, got, want)
-		}
-	}
 	base := t.TempDir()
 	src := filepath.Join(base, "s")
 	makeTree(t, src, []spec{{"f.bin", 100, 0}})
@@ -70,8 +67,8 @@ func TestReserve(t *testing.T) {
 	o.SlowLane = 64
 	e := New(p, o)
 	for q, want := range map[int]int64{32: 24, 16: 8, 8: 4, 2: 1, 1: 0} {
-		e.setQueue(q, "set")
-		if r := e.slowLane.Load(); r > want {
+		e.d.SetQueue(q, "set")
+		if r := int64(e.d.Stats(time.Now()).SlowLane); r > want {
 			t.Errorf("queue %d: slow lane up to %d; want at most %d", q, r, want)
 		}
 	}
@@ -204,13 +201,13 @@ func TestSlowLaneCantWinByStarvingTries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := New(p, o)
-	cfg := slowTunerConfig(maxQueue)
+	cfg := dispatch.SlowTunerConfig(dispatch.MaxQueue)
 	// Settle past a read's wait (16 x 20 ms); after a start with nothing slow
 	// yet ("starved"), back in 0.5 s.
 	cfg.Window, cfg.Settle, cfg.Recheck = time.Second, 500*time.Millisecond, 3*time.Second
-	e.slowTuner = tuner.New(cfg, 4, false)
-	e.setQueue(16, "set")
+	o.slowTuner = &cfg
+	e := New(p, o)
+	e.d.SetQueue(16, "set")
 	one := make(chan struct{}, 1)
 	e.readFault = func(string, int64, int) error {
 		one <- struct{}{}
@@ -225,7 +222,7 @@ func TestSlowLaneCantWinByStarvingTries(t *testing.T) {
 	go func() {
 		defer close(done)
 		for ctx.Err() == nil {
-			for _, d := range e.slowTuner.Status(0).History {
+			for _, d := range e.d.SlowTuner().Status(0).History {
 				if d.Note == "kept" || d.Note == "not kept" {
 					decided = append(decided, d)
 					cancel()
@@ -241,7 +238,7 @@ func TestSlowLaneCantWinByStarvingTries(t *testing.T) {
 	cancel()
 	<-done
 	o.Errors.Close()
-	for _, d := range e.slowTuner.Status(0).History {
+	for _, d := range e.d.SlowTuner().Status(0).History {
 		t.Logf("%5.1fs R %d -> %d: %+.0f%% %s", d.At.Seconds(), d.From, d.To, d.Gain*100, d.Note)
 	}
 	if len(decided) == 0 {
