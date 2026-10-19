@@ -274,6 +274,12 @@ qclone-sign. Not yet through <code>make release</code> and <code>make brew-check
 <li><b>The scan's colors</b> are only bold labels, not copy mode's palette.</li>
 </ul>
 
+<h2>9. Assets</h2>
+<ul>
+<li><code>docs/spec/qclone-v7.html</code>, <code>qclone-v7.1.html</code>, <code>qclone-v7.2.html</code>,
+<code>qclone-v7.3.html</code>: the specs, copied from the project folder.</li>
+<li><code>docs/built/qclone-v6.2-built.html</code>: the previous as-built.</li>
+</ul>
 <h2>10. After the first build: one display for every mode (Q, October 19th)</h2>
 <p>Q asked for copy mode's full-screen display (the speed chart, the reads in flight, the files being read, the disks, the
 tuners) in every mode that walks a lot of files: <code>--scan</code>, <code>--mask-study</code>,
@@ -306,13 +312,6 @@ explained: the hold filling and draining, or garbage collection (every read gets
 The biggest likely win is BLAKE3 in arm64 assembly with NEON (2&ndash;3&times; per core), before anything on the GPU.</li>
 <li>On freshly written test data the SSD's queue calibration (copy mode's, unchanged) measured Q = 1, so a scan of it read one
 request at a time. The calibration is likely fooled by data still in the cache; Q's study, on old data, measured 32.</li>
-</ul>
-
-<h2>9. Assets</h2>
-<ul>
-<li><code>docs/spec/qclone-v7.html</code>, <code>qclone-v7.1.html</code>, <code>qclone-v7.2.html</code>,
-<code>qclone-v7.3.html</code>: the specs, copied from the project folder.</li>
-<li><code>docs/built/qclone-v6.2-built.html</code>: the previous as-built.</li>
 </ul>
 </body>
 </html>
