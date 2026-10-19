@@ -272,11 +272,10 @@ qclone --remove-revfs-xattrs [--apply] [flags] FOLDER [FOLDER...]
   that exists) and written at the end. A scan stopped by Ctrl-C or by its
   memory budget still writes it, marked partial in its first line. No hash
   of any kind is in it.
-- **Memory**: everything is held in RAM, within `--buffer` (default: the
-  smaller of free and half of available memory), or the scan stops (exit 3).
-  An SSD needs a hold of at least 1 GiB inside the budget, so a budget under
-  1.25G is refused (exit 17); macOS often reports little free memory, so
-  give `--buffer` (8G, say).
+- **Memory**: everything is held in RAM, within `--buffer` (default: half of
+  available memory), or the scan stops (exit 3). An SSD needs a hold of at
+  least 1 GiB inside the budget, so a budget under 1.25G is refused
+  (exit 17).
 - **Records**: the scan counts the files and folders that carry v6.2's hash
   records (by attribute name only), and prints the command that removes
   them.
@@ -300,7 +299,7 @@ numbers only (no name, no path, nothing about a volume but its type), as a
 block to paste into chat. On a disk without the repo, run it by hand:
 
 ```
-qclone --mask-study --buffer 8G /Volumes/SomeDisk/study-folder
+qclone --mask-study /Volumes/SomeDisk/study-folder
 ```
 
 If the volume isn't mounted noatime, qclone refuses (exit 10) and prints the
@@ -446,8 +445,8 @@ make demo        # ~1 GB copy on a simulated degraded SSD, to watch the tuner wo
 make demo-spinning # the same tree from a simulated spinning disk with weak spots,
                  # onto a destination treated as spinning: the three phases
 make survey VOL=/path/to/folder   # extents, gaps, and S against disk order
-make scan DIR=/path/to/folder BUFFER=8G   # the read-only duplication scan, logged
-make mask-study DIR=/path/to/folder BUFFER=8G   # the masks compared; the block lands in _logs
+make scan DIR=/path/to/folder   # the read-only duplication scan, logged
+make mask-study DIR=/path/to/folder   # the masks compared; the block lands in _logs
 make cdc-vectors # the chunker against its C reference
 make demo-fixed  # the same copy the way rclone does it: 4 files at once, one 1M read each
 make demo-rescue # a failing drive: a plain pass, then a --rescue pass

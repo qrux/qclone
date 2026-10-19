@@ -166,8 +166,8 @@ Scanning (writes nothing in the folders it reads):
       --cross-mounts   enter other volumes under a folder
       --ignore-noatime scan a volume not mounted noatime anyway; reading may
                        change access times
-      --buffer SIZE    the memory budget: the scan stops at it (default: the
-                       smaller of free and half of available memory)
+      --buffer SIZE    the memory budget: the scan stops at it (default: half
+                       of available memory)
       --mask-study     don't copy or scan: compare FastCDC's candidate masks
                        on the folders' data; numbers only
       --create-fastcdc-mask-stats FILE

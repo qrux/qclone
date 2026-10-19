@@ -51,7 +51,7 @@ type Options struct {
 	SlowFixed, NoLanes, Fixed bool
 	Tuner                     tuner.Config
 	Chunk                     int
-	Buffer                    int64 // the memory budget (0: sysmem's default)
+	Buffer                    int64 // the memory budget (0: half of available memory)
 
 	Term         io.Writer // the terminal (nil: none: nothing is shown)
 	Plain, Color bool

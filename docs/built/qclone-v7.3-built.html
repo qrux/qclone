@@ -189,18 +189,20 @@ of a fragmented file costs a seek there and back, which 5.7.4 accepts.</li>
 (<code>e.d.SetQueue</code>, its Stats, its slow tuner, <code>dispatch.CalibrateBudget</code>); three pure dispatcher tests
 (breadthFirst, the reserve, the lane's choice) moved to <code>internal/dispatch</code>; the record tests were replaced by
 10.15's. <code>extent</code>'s merge test gained the new Flags field in its literals.</li>
+<li><b>The scan's default budget</b> is half of available memory, not 5.13.7's copy-mode default, and --help's
+<code>--buffer</code> line in the Scanning section says so instead of 5.20.6's wording (section 6).</li>
 <li><b>plan.Under</b> now also walks up the path with its symlinks resolved (5.4.2 says symlinks in the path can't slip past
 the check; as written, a link to a folder inside a tree, reached from outside, did). This makes copy mode's into-itself check
 stricter in the same case.</li>
 </ul>
 
 <h2>6. Findings Q should know about</h2>
-<div class="warn"><p><b>By default a scan of an SSD is refused on a typical Mac.</b> The budget's default is copy mode's
-<code>sysmem.Default()</code>: the smaller of free memory and half of available. macOS keeps "free" small (here, 0.6 GB with 36
-GB available), so the default is under the 1.25 GB the SSD hold needs, and <code>qclone --scan</code> exits 17 unless
-<code>--buffer</code> is given. This is the spec's default meeting decision G, not a bug, so it's built as written; the
-README and the make targets say to give <code>--buffer</code> (8G, say). Changing the default (to half of available memory,
-for one) is Q's call.</p></div>
+<div class="warn"><p><b>The scan's default budget is half of available memory</b> (Q's decision, October 19th, after this
+build first went in). The spec (5.13.7) gave the scan copy mode's default, <code>sysmem.Default()</code>: the smaller of free
+memory and half of available. macOS keeps "free" small (here, 0.6 GB with 36 GB available), so that default was under the
+1.25 GB the SSD hold needs, and a plain <code>qclone --scan</code> of an SSD exited 17 unless <code>--buffer</code> was given.
+Asked, Q chose half of available memory, free memory not counted: <code>sysmem.HalfAvailable()</code>. Here that's 18.5 GB, with
+a 4 GiB hold. Copy mode's reorder buffer keeps its own default. The --help text and the README say so.</p></div>
 <ul>
 <li><b>The 1 GiB chunking figure in 5.8.6</b> (14,387 chunks, 74,633 bytes average) doesn't reproduce: the Go package and the C
 reference both give 14,360 chunks and 74,773 bytes on 1 GiB of seed-0 splitmix64 output, and the exact expectation from the cut
@@ -253,19 +255,18 @@ link and records.</li>
 <h3>Not verified: the measurements, which need Q</h3>
 <p>The spec's <i>measure</i> items (5.7.3, 5.8.8, 5.13.4&ndash;5, 11.13). Each is a make target, logged to <code>_logs</code>:</p>
 <ul>
-<li><b>The mask study on the internal-disk folder</b>: <code>make mask-study DIR=/path/to/the/folder BUFFER=8G</code> (with
+<li><b>The mask study on the internal-disk folder</b>: <code>make mask-study DIR=/path/to/the/folder</code> (with
 <code>IGNORE_NOATIME=1</code> if its volume isn't mounted noatime, which the startup volume usually isn't); the block lands in
 <code>_logs/mask-study-&lt;stamp&gt;.txt</code>. On the external disk, by hand, as the README says, with the installed
-qclone: <code>qclone --mask-study --buffer 8G /Volumes/SomeDisk/study-folder</code>. 5.21.8's rule over both reports decides
+qclone: <code>qclone --mask-study /Volumes/SomeDisk/study-folder</code>. 5.21.8's rule over both reports decides
 whether the masks change.</li>
-<li><b>A scan of a real folder of a few hundred GB</b>: <code>make scan DIR=/path BUFFER=8G</code>. Its summary gives the
+<li><b>A scan of a real folder of a few hundred GB</b>: <code>make scan DIR=/path</code>. Its summary gives the
 pipeline's rate and whether it was CPU-bound, the average chunk, the memory peak, and on an SSD the hold's peak.</li>
 <li><b>The hold on a degraded drive</b>, if one is to hand: the same target on it.</li>
 </ul>
 
 <h2>8. Open issues and next steps</h2>
 <ul>
-<li><b>The default budget</b> (section 6).</li>
 <li><b>Release</b>: nothing in packaging needed the spec's script(1) change (the amendment), and the formula no longer builds
 qclone-sign. Not yet through <code>make release</code> and <code>make brew-check</code>.</li>
 <li><b>Linux</b> has never run a test.</li>

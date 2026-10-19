@@ -19,3 +19,13 @@ func TestDefault(t *testing.T) {
 		t.Fatal("Default() read nothing")
 	}
 }
+
+func TestHalfAvailable(t *testing.T) {
+	free, avail, err := read()
+	if err != nil {
+		t.Skip(err)
+	}
+	if h := HalfAvailable(); h <= 0 || h > avail || h < free/4 {
+		t.Fatalf("half of available %d (free %d, available %d)", h, free, avail)
+	}
+}

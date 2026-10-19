@@ -302,7 +302,7 @@ func (s *Scan) groupDisks() *exit.Refusal {
 	}
 	s.budget = s.opt.Buffer
 	if s.budget <= 0 {
-		s.budget = sysmem.Default()
+		s.budget = sysmem.HalfAvailable() // Q, October 19th: not copy mode's default, which counts free memory
 	}
 	if s.budget <= 0 {
 		s.budget = 1 << 30

@@ -15,3 +15,16 @@ func Default() int64 {
 }
 
 func pick(free, avail int64) int64 { return min(free, avail/2) }
+
+// HalfAvailable is the scan's default memory budget: half of available
+// memory, read once; 0 when it can't be read. Free memory isn't counted
+// against it: macOS keeps "free" small, and its inactive and speculative
+// pages, which available counts, are given back as soon as they're asked
+// for.
+func HalfAvailable() int64 {
+	_, avail, err := read()
+	if err != nil {
+		return 0
+	}
+	return avail / 2
+}
