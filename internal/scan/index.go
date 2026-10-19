@@ -37,9 +37,9 @@ type shard struct {
 func newIndex() *index {
 	x := &index{}
 	for i := range x.shards {
-		x.shards[i].slots = make([]entry, 64)
+		x.shards[i].slots = make([]entry, 16)
 	}
-	x.bytes.Store(256 * 64 * entrySize)
+	x.bytes.Store(256 * 16 * entrySize)
 	return x
 }
 

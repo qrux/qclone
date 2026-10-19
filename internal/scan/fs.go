@@ -54,8 +54,15 @@ func (OS) Lstat(path string) (fs.FileInfo, error) { return os.Lstat(path) }
 func (OS) Stat(path string) (fs.FileInfo, error)  { return os.Stat(path) }
 func (OS) OpenDir(path string) (*os.File, error)  { return os.OpenFile(path, dirFlags, 0) }
 func (OS) OpenFile(path string, flags int) (*os.File, error) {
-	return os.OpenFile(path, flags&^(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND), 0)
+	if flags != readFlags {
+		return nil, errNotRead
+	}
+	return os.OpenFile(path, readFlags, 0)
 }
+
+// errNotRead: the seam opens files to read, with readFlags, and nothing else.
+var errNotRead = errors.New("the scan opens files only to read them")
+
 func (OS) ListXattr(path string) ([]string, error) { return xattrnames.List(path) }
 func (OS) Statfs(path string) (Volume, error)      { return statfs(path) }
 

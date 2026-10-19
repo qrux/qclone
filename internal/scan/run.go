@@ -189,7 +189,7 @@ func (s *Scan) found(f *fileRec, hdd bool) bool {
 	if f.m.size == 0 {
 		f.cid = emptyID
 		f.state.Store(stDone)
-		s.c.applied.Add(1)
+		s.applied()
 		if s.opt.Mode == Study {
 			s.studyEmpty()
 		}

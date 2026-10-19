@@ -189,7 +189,13 @@ func (s *Scan) walkRoot(ctx context.Context, r *root, found func(*fileRec)) {
 			}
 			s.c.dirs.Add(1)
 			k := kindDir
-			s.records(r, path, &k, crossed)
+			names := path
+			if top { // the ROOT may be a link to the folder meant: the folder's names
+				if real, err := filepath.EvalSymlinks(path); err == nil {
+					names = real
+				}
+			}
+			s.records(r, names, &k, crossed)
 			var idx int32
 			if top {
 				idx = s.addDir(-1, r.abs)

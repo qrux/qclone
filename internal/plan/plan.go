@@ -207,11 +207,43 @@ func checkInside(p *Plan) error {
 // It compares real directories (os.SameFile on each ancestor), not names, so
 // letter case on a case-insensitive volume, Unicode normalization forms,
 // firmlinks and symlinks in the path can't slip past it.
+//
+// Both the path as written and the path with every symlink in it resolved
+// are walked up, so a link to a folder inside target, reached from outside,
+// is inside too. A path that doesn't exist yet is resolved as far as it
+// exists.
 func Under(path string, target os.FileInfo) bool {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return false
 	}
+	if under(abs, target) {
+		return true
+	}
+	if real := resolved(abs); real != abs {
+		return under(real, target)
+	}
+	return false
+}
+
+// resolved is abs with the symlinks in its longest existing part resolved,
+// and the rest as written.
+func resolved(abs string) string {
+	rest := ""
+	for cur := abs; ; {
+		if r, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(r, rest)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
+	}
+}
+
+func under(abs string, target os.FileInfo) bool {
 	for cur := abs; ; {
 		if fi, err := os.Stat(cur); err == nil && os.SameFile(fi, target) {
 			return true

@@ -130,6 +130,7 @@ type Scan struct {
 	readEnd    time.Time
 	whole      *studyWhole
 	abandoned  atomic.Bool // a second Ctrl-C: reads in flight are no longer waited for
+	hooked     atomic.Bool // the test hook has run
 }
 
 // counters are the scan's running totals.

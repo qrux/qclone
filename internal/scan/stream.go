@@ -298,9 +298,15 @@ func (s *Scan) complete(st *stream) {
 		ct.chunks = nil
 	}
 	f.state.Store(stDone)
-	s.c.applied.Add(1)
+	s.applied()
 	s.checkMemory()
-	if h := s.opt.Hooks; h != nil && h.AfterFiles > 0 && s.c.applied.Load() == int64(h.AfterFiles) && h.Pause != nil {
+}
+
+// applied counts one more file whose content is known, and runs the test
+// hook once that many are.
+func (s *Scan) applied() {
+	n := s.c.applied.Add(1)
+	if h := s.opt.Hooks; h != nil && h.AfterFiles > 0 && n >= int64(h.AfterFiles) && h.Pause != nil && s.hooked.CompareAndSwap(false, true) {
 		h.Pause()
 	}
 }

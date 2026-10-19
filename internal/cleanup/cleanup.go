@@ -299,6 +299,13 @@ func (r *Run) Do() int {
 // entry does one entry: its names listed (after lstat shows it's still the
 // entry the walk saw), and with --apply each record's name removed.
 func (r *Run) entry(rt *root, path string, walked fs.FileInfo, kind string) {
+	if path == rt.abs {
+		// A ROOT may be a link to the folder meant: the folder's own
+		// attributes, not the link's.
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			path = real
+		}
+	}
 	now, err := r.fsys.Lstat(path)
 	if err != nil || !os.SameFile(now, walked) || now.Mode().Type() != walked.Mode().Type() {
 		r.errs.Log("changed", path, errors.New("it changed since the walk found it; skipped"))

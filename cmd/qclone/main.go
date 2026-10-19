@@ -415,6 +415,9 @@ func runCopy(t *os.File, f *flags, rd *reading, pos, args []string, started time
 	if t != nil {
 		term = t
 	}
+	if testHook == "panic" && copyPanicHook == nil {
+		copyPanicHook = func() { panic("a test hook's panic") }
+	}
 	var dev sim.Drive // an interface: left nil, not a nil pointer, when not simulating
 	switch f.simulate {
 	case "degraded":
