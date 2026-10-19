@@ -135,6 +135,7 @@ func (s *Scan) readHDD(ctx context.Context, g *group, files []*fileRec) {
 		}
 	}
 	diskOrder(todo)
+	g.sweeping.Store(true) // this ROOT's walk is done: its totals are known
 	if h := s.opt.Hooks; h != nil && h.Delay != nil {
 		h.Delay(g.n)
 	}

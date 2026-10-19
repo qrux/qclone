@@ -93,6 +93,7 @@ type group struct {
 	haveFirst                    bool
 	walked                       atomic.Bool  // its walk has stopped
 	walkComplete                 atomic.Bool  // its walk got to the end
+	sweeping                     atomic.Bool  // a spinning disk's reads have begun: its totals are known
 	openCap                      int          // N, the open-files cap (an SSD's)
 	pending                      atomic.Int64 // files pushed to the dispatcher and not yet done with
 	capWhy                       string

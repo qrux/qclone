@@ -152,6 +152,14 @@ func (s *Scan) statusLines() []string {
 			l += "; hold " + ui.Bytes(s.held.Load())
 		} else {
 			l += fmt.Sprintf("; stalls %s, deferred %s", ui.Count(g.stalls.Load()), ui.Count(g.deferred.Load()))
+			if g.sweeping.Load() && s.opt.Mode == Full {
+				// The walk is done, so the total is known: the index's
+				// estimate against the budget (5.13.9), from about 74,800
+				// bytes a chunk down to every chunk at the minimum.
+				b := g.bytesFound.Load()
+				l += fmt.Sprintf("; index estimate %s-%s for %s; budget %s",
+					ui.Bytes(b/74_800*48), ui.Bytes(b/16_384*48), ui.Bytes(b), ui.Bytes(s.budget))
+			}
 		}
 		if p := g.problemNow(); p != "" {
 			l += "; problem: " + p
