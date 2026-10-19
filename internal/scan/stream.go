@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"qclone/internal/blake3"
@@ -39,6 +40,7 @@ type stream struct {
 	f      *fileRec
 	mu     sync.Mutex
 	cursor int64
+	at     atomic.Int64 // cursor, for readers that mustn't wait for mu (the hold's eligibility)
 	held   map[int64][]byte
 	cuts   []*cutter
 	whole  *blake3.Hasher
@@ -60,12 +62,10 @@ func (s *Scan) newStream(f *fileRec) *stream {
 	return st
 }
 
-// Cursor is the first byte not yet chunked.
-func (st *stream) Cursor() int64 {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.cursor
-}
+// Cursor is the first byte not yet chunked. It takes no lock: the
+// dispatcher asks it for every read it considers, and a delivery can hold
+// the stream's lock while it waits for the hash pool.
+func (st *stream) Cursor() int64 { return st.at.Load() }
 
 // deliver takes bytes read at off. In order, they go through the cutters
 // now (on this goroutine), with any held bytes that follow; ahead of the
@@ -104,6 +104,7 @@ func (st *stream) deliver(off int64, b []byte) (freed int64) {
 
 func (st *stream) feed(b []byte) {
 	st.cursor += int64(len(b))
+	st.at.Store(st.cursor)
 	if st.whole != nil {
 		st.whole.Write(b)
 	}

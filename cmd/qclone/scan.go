@@ -55,6 +55,7 @@ func runScan(t *os.File, mode string, f *flags, rd *reading, pos, args []string,
 	}
 	// A panic: the trace to the error file, which is kept; the dup log is
 	// left as it is, empty, since the scan's state can't be trusted (5.18.8).
+	crashTo(f.errors, s.ErrorFile)
 	disp = startDisplay(t, f, pos, started, s.Snapshot)
 	defer func() {
 		if r := recover(); r != nil {

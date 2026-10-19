@@ -8,6 +8,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,9 +42,7 @@ func TestNoTerminalScan(t *testing.T) {
 		if n := countLines(t, dup); n < 3 {
 			t.Errorf("%q: the dup log has %d lines; want the header, the duplicate's entry and the footer", extra, n)
 		}
-		if _, err := os.Stat(errs); err == nil {
-			t.Errorf("%q: an error file was made for a scan with no errors", extra)
-		}
+		noErrorLines(t, errs, fmt.Sprintf("%q", extra))
 	}
 }
 
@@ -88,8 +87,22 @@ func TestNoTerminalCopy(t *testing.T) {
 			t.Errorf("%q: the copy didn't happen: %v", extra, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(tmp, "errs.txt")); err == nil {
-		t.Errorf("an error file was made for copies with no errors")
+	noErrorLines(t, filepath.Join(tmp, "errs.txt"), "copies")
+}
+
+// noErrorLines: a named error file (made at the start now, so a crash's
+// traceback can go there) holds nothing but its header and footer after a
+// run with no errors.
+func noErrorLines(t *testing.T, path, what string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return // not made at all is fine too
+	}
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if !strings.HasPrefix(l, "#") {
+			t.Errorf("%s: the error file holds %q after a run with no errors", what, l)
+		}
 	}
 }
 
@@ -116,8 +129,11 @@ func TestNoTerminalRemove(t *testing.T) {
 	root := filepath.Join(tmp, "root")
 	smallTree(t, root)
 	before := listing(t, tmp)
-	for _, extra := range [][]string{nil, {"--apply"}} {
-		args := append([]string{"--remove-revfs-xattrs", "--errors", filepath.Join(tmp, "errs.txt")}, extra...)
+	var made []string
+	for i, extra := range [][]string{nil, {"--apply"}} {
+		name := fmt.Sprintf("errs%d.txt", i)
+		made = append(made, name)
+		args := append([]string{"--remove-revfs-xattrs", "--errors", filepath.Join(tmp, name)}, extra...)
 		r := runNoTTY(t, bin, tmp, append(args, root)...)
 		if r.code != exit.OK {
 			t.Errorf("%q: exit status %d, want 0", extra, r.code)
@@ -125,6 +141,10 @@ func TestNoTerminalRemove(t *testing.T) {
 		if r.stdout != "" || r.stderr != "" {
 			t.Errorf("%q: stdout %q and stderr %q, want both empty", extra, r.stdout, r.stderr)
 		}
+	}
+	for _, name := range made { // the named error files, made at the start
+		noErrorLines(t, filepath.Join(tmp, name), "--remove-revfs-xattrs")
+		os.Remove(filepath.Join(tmp, name))
 	}
 	if after := listing(t, tmp); strings.Join(before, "\n") != strings.Join(after, "\n") {
 		t.Errorf("--remove-revfs-xattrs made or removed files:\nbefore %q\nafter  %q", before, after)

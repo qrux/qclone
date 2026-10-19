@@ -70,6 +70,28 @@ func (l *Log) SetOpener(open func(path string) (*os.File, error)) {
 	l.mu.Unlock()
 }
 
+// OpenNow creates the file now, with its header, instead of at the first
+// error, and returns it: qclone hands it to debug.SetCrashOutput when the
+// user names an error file, so a crash's traceback (a panic, a fatal error,
+// SIGQUIT) lands there too, not only on stderr, which the terminal display
+// can hide.
+func (l *Log) OpenNow() (*os.File, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil && l.openErr == nil && !l.closed {
+		if l.open != nil {
+			l.f, l.openErr = l.open(l.path)
+		} else {
+			l.f, l.openErr = os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+		}
+		l.wrote = l.openErr == nil
+		if l.openErr == nil {
+			l.f.WriteString(l.header)
+		}
+	}
+	return l.f, l.openErr
+}
+
 // Written: the file exists (an error or a note was logged and it opened).
 func (l *Log) Written() bool {
 	l.mu.Lock()

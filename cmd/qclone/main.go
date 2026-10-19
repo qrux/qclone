@@ -446,6 +446,7 @@ func runCopy(t *os.File, f *flags, rd *reading, pos, args []string, started time
 	}
 	errLog := errlog.New(errPath, args, started)
 	defer errLog.Close()
+	crashTo(f.errors, errLog.OpenNow)
 
 	color := t != nil && !f.noColor && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 	eng := copier.New(p, copier.Options{

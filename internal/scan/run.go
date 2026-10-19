@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"os"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -363,3 +364,7 @@ func (s *Scan) ready() {
 		}
 	}
 }
+
+// ErrorFile creates the error file now and returns it (for
+// debug.SetCrashOutput, when the user named one).
+func (s *Scan) ErrorFile() (*os.File, error) { return s.errs.OpenNow() }

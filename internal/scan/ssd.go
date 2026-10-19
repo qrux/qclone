@@ -58,11 +58,28 @@ func (c ssdCaller) Release(d *dispatch.File) {
 	if sf.fh != nil {
 		defer sf.fh.Close()
 	}
-	if sf.gone.Load() || sf.failed.Load() {
+	switch {
+	case sf.short.Load():
 		sf.st.drop()
-		return
+		sf.f.state.Store(stChanged)
+		s.c.changed.Add(1)
+		s.errs.Log("read", s.pathOf(sf.f.open), fmt.Errorf("changed while it was read (a read came up short); not counted"))
+	case sf.gone.Load() || sf.failed.Load():
+		sf.st.drop()
+	default:
+		s.finishRead(&sf.reading)
 	}
-	s.finishRead(&sf.reading)
+}
+
+// giveUp stops reading a file: what it held goes back to the hold now, and
+// its remaining reads, which no longer touch the disk, are handed out and
+// dropped at once, so its regions drain and it's released, descriptor and
+// all. Without this, a file with a hole (a read that failed or came up
+// short) kept everything it held, and its far reads never became eligible:
+// enough such files filled the open-files window and stalled the scan.
+func (sf *ssdFile) giveUp() {
+	sf.gone.Store(true)
+	sf.st.drop()
 }
 
 func (c ssdCaller) Abandon(d *dispatch.File) {
@@ -110,6 +127,7 @@ func (c ssdCaller) Read(ctx context.Context, j dispatch.Job, _ *[]byte, id int) 
 				s.unreadable(sf.f, err)
 			}
 		}
+		sf.giveUp()
 		return 0, true
 	}
 	if j.N == 0 {
@@ -126,6 +144,7 @@ func (c ssdCaller) Read(ctx context.Context, j dispatch.Job, _ *[]byte, id int) 
 		}
 		if err == nil || errors.Is(err, io.EOF) {
 			sf.short.Store(true) // shorter than the walk saw: changed
+			sf.giveUp()
 			err = nil
 			break
 		}
@@ -145,6 +164,7 @@ func (c ssdCaller) Read(ctx context.Context, j dispatch.Job, _ *[]byte, id int) 
 				sf.failed.Store(true)
 				s.unreadable(sf.f, err)
 			}
+			sf.giveUp()
 		}
 		return 0, false
 	}
@@ -185,6 +205,9 @@ func (s *Scan) eligible(r *dispatch.Region, n int64) bool {
 		return true
 	}
 	sf := ssdOf(r.File())
+	if sf.gone.Load() {
+		return true // given up: its reads are dropped without touching the disk
+	}
 	c := int64(dispatch.DefaultChunk)
 	var inflight, open int64
 	for _, g := range s.groups {
@@ -228,6 +251,9 @@ func (s *Scan) newDispatcher(g *group) {
 	}
 	if g.src != nil {
 		o.SourceStats = g.src.Stats
+	}
+	if h := s.opt.Hooks; h != nil && h.RegionSize > 0 {
+		o.RegionSize = h.RegionSize
 	}
 	g.d = dispatch.New(ssdCaller{s, g}, nil, o, time.Now())
 	g.openCap, g.capWhy = s.openCap(g)

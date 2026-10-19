@@ -199,6 +199,10 @@ func why(err error) string {
 	return err.Error()
 }
 
+// ErrorFile creates the error file now and returns it (for
+// debug.SetCrashOutput, when the user named one).
+func (r *Run) ErrorFile() (*os.File, error) { return r.errs.OpenNow() }
+
 // Stop stops after the entry in hand; what was removed stays removed, and a
 // rerun simply finishes the job.
 func (r *Run) Stop() { r.stop.Store(true) }

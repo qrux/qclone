@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 
 	"qclone/internal/exit"
 	"qclone/internal/tty"
@@ -222,3 +223,17 @@ path but, at most, a volume's mount point.
 `
 
 var quote = ui.ShellQuote
+
+// crashTo sends a crash's traceback (an unrecovered panic, a fatal error,
+// SIGQUIT) to the error file as well as stderr, when the user named one with
+// --errors: on a terminal, the full-screen display can hide stderr. The
+// file is created now, through the mode's own checks, rather than at the
+// first error. open is the mode's ErrorFile.
+func crashTo(named string, open func() (*os.File, error)) {
+	if named == "" {
+		return
+	}
+	if f, err := open(); err == nil {
+		debug.SetCrashOutput(f, debug.CrashOptions{})
+	}
+}

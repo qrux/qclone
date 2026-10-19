@@ -35,6 +35,7 @@ func runRemove(t *os.File, f *flags, pos, args []string, started time.Time) (cod
 		}
 		return refuse(term, exit.New(exit.Internal, "the run couldn't start"))
 	}
+	crashTo(f.errors, r.ErrorFile)
 	disp = startDisplay(t, f, pos, started, r.Snapshot)
 	defer func() {
 		if p := recover(); p != nil {

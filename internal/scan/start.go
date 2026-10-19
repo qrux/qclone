@@ -310,6 +310,9 @@ func (s *Scan) groupDisks() *exit.Refusal {
 	}
 	if anySSD {
 		s.hold = holdFor(s.budget)
+		if h := s.opt.Hooks; h != nil && h.Hold > 0 {
+			s.hold = h.Hold
+		}
 		if s.budget-s.hold < minBeside {
 			s.closeDisks()
 			return exit.New(exit.Hold, "--buffer leaves no room for the SSD hold (1 GiB at least); give 1.25G or more")

@@ -82,6 +82,11 @@ type Hooks struct {
 	SerialHash bool
 	// Tick is called by the control loop every 20 ms.
 	Tick func(s *Scan)
+	// Hold, when > 0, is the SSD hold's size, under the 1 GiB floor, so a
+	// test can fill it without gigabytes of data.
+	Hold int64
+	// RegionSize, when > 0, is the dispatcher's region (32 MiB otherwise).
+	RegionSize int64
 	// NoMap makes the clone check find path's extents unreadable.
 	NoMap func(path string) bool
 }
