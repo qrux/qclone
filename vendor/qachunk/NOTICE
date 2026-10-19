@@ -1,0 +1,45 @@
+qachunk
+Copyright © 2026 Qrux
+
+qachunk was created by Qrux.
+
+It contains or adapts the following third-party work.
+
+vendor/blake3/: the official BLAKE3 C implementation, version 1.8.7
+(https://github.com/BLAKE3-team/BLAKE3), unmodified, dual-licensed CC0 1.0
+or Apache License 2.0 (vendor/blake3/LICENSE_CC0, vendor/blake3/LICENSE_A2).
+
+src/goldilocks.c, src/toeplitz.c, src/scan_template.h: the Goldilocks field
+arithmetic, the two-lane rolling and the eight-block AES scan shape are
+adapted from Borg 2.0's Chk-PHTE kernels (borgbackup 2.0.0b25,
+src/borg/chunkers/), under this license:
+
+Copyright (C) 2015-2026 The Borg Collective (see AUTHORS file)
+Copyright (C) 2010-2014 Jonas Borgström <jonas@borgstrom.se>
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+ 3. The name of the author may not be used to endorse or promote
+    products derived from this software without specific prior
+    written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

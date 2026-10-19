@@ -1,0 +1,7 @@
+# Per-machine links into ~/jorp/qachunk (PROJ_META.md); never committed.
+/_*
+
+# Build output.
+/build/
+
+.DS_Store
