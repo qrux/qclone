@@ -320,11 +320,16 @@ func (s *Scan) control() func() {
 		defer close(done)
 		t := time.NewTicker(20 * time.Millisecond)
 		defer t.Stop()
+		var polled time.Time
 		for {
 			select {
 			case <-quit:
 				return
 			case now := <-t.C:
+				if now.Sub(polled) >= time.Second { // the disks' own counters (5.7.2)
+					polled = now
+					s.pollDisks()
+				}
 				for _, g := range s.groups {
 					if g.d != nil {
 						g.d.Tick(now, s.nearEnd(g, now))

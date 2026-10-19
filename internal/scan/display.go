@@ -46,7 +46,6 @@ func (d *display) run() {
 			d.erase()
 			return
 		case <-t.C:
-			d.s.pollDisks()
 			d.draw()
 		}
 	}
