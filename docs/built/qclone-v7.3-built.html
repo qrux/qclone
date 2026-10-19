@@ -313,5 +313,35 @@ The biggest likely win is BLAKE3 in arm64 assembly with NEON (2&ndash;3&times; p
 <li>On freshly written test data the SSD's queue calibration (copy mode's, unchanged) measured Q = 1, so a scan of it read one
 request at a time. The calibration is likely fooled by data still in the cache; Q's study, on old data, measured 32.</li>
 </ul>
+<h2>11. A stall Q found on a real scan, and crash tracebacks</h2>
+<div class="warn"><p><b>The stall.</b> On a scan of about 162,000 files on the internal SSD, files stopped at 99.9% and were
+never closed: the open-files window filled (about 1,030 descriptors, "3 reads on 1024 files"), throughput collapsed, and RSS
+reached about 10 GB. The chunker's end of file wasn't the cause (its state resets on every cut, and its vectors are checked
+fed in pieces of every size). The cause was the hold meeting the dispatcher's references. A file is released only once the
+dispatcher has handed out all of its regions. A read that never delivered its bytes (it failed three times, came up short,
+or was of a file already given up on) left a hole before the rest of its file, so its cursor stopped there: it kept every
+byte it held, and its reads far from the cursor were eligible only while the hold had room. Stuck files used up that room, so
+their last regions were never handed out, and they were never released. Each one stuck made the next more likely, until the
+window was full of them.</p></div>
+<ul>
+<li><b>The fix</b>: a file given up on (a failed read, a short read, a failed open, a stop) drops what it held at once, and
+its remaining reads are always eligible: a read of such a file returns at once without touching the disk, so its regions
+drain, the dispatcher drops its reference, and the file is released with its descriptor. A short read gives the file up
+too, and it's counted as changed. The hold's check also reads each file's cursor without the stream's lock, so the
+dispatcher never waits behind a delivery stuck on the hash pool.</li>
+<li><b>Tests</b>: Q's test, files at and around the chunker's minimum, normal, average and maximum sizes and a region's edge,
+through every reader with a small window: every file reaches done, nothing stays held, and the descriptors return to their
+count before the scan. Holes from failed and short reads, one at a time and many at once in a hold with no room left: the
+latter hung for two minutes before the fix, and finishes in about 3 seconds after it. The same tight hold with no holes
+finishes too. Test-only hooks scale the hold and the regions down so this needs megabytes, not gigabytes.</li>
+<li><b>RSS</b>: with the stall gone the hold empties as it should. Go's heap can still reach about twice what's live (the
+hold's 4 GiB plus the index) before it collects, under the scan's memory limit (budget + 256 MiB). That's the runtime's way,
+not a leak; reusing read buffers would cut it, if it matters.</li>
+</ul>
+<p><b>Crash tracebacks</b> (Q): with <code>--errors</code>, the named error file is created at the start, through each mode's own
+checks, and handed to <code>debug.SetCrashOutput</code>, so an unrecovered panic's, a fatal error's or SIGQUIT's traceback
+lands there as well as on stderr, which the full-screen display can hide. Checked by a test that sends SIGQUIT halfway through a
+scan and a copy. A departure from 5.18.1: a named error file now exists after a clean run, with only its header and footer.
+Without <code>--errors</code> nothing changes: the default file is made only at the first error.</p>
 </body>
 </html>
