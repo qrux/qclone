@@ -91,9 +91,10 @@ type group struct {
 	meter                        *rate.Meter
 	devFirst                     devstat.Stats
 	haveFirst                    bool
-	walked                       atomic.Bool // its walk has stopped
-	walkComplete                 atomic.Bool // its walk got to the end
-	openCap                      int         // N, the open-files cap (an SSD's)
+	walked                       atomic.Bool  // its walk has stopped
+	walkComplete                 atomic.Bool  // its walk got to the end
+	openCap                      int          // N, the open-files cap (an SSD's)
+	pending                      atomic.Int64 // files pushed to the dispatcher and not yet done with
 	capWhy                       string
 }
 

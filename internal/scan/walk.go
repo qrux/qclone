@@ -27,14 +27,19 @@ type walkFrame struct {
 }
 
 // walkGroup walks a disk group's ROOTs, one after another in argument order,
-// calling found for each new file.
-func (s *Scan) walkGroup(ctx context.Context, g *group, found func(*fileRec)) {
+// calling found for each new file, and after each ROOT's walk, done (nil:
+// nothing), which reads that ROOT before the next is walked: ROOTs on one
+// disk are read one after another (5.6.1).
+func (s *Scan) walkGroup(ctx context.Context, g *group, found func(*fileRec), done func(*root)) {
 	defer g.walked.Store(true)
 	for _, r := range g.roots {
 		if ctx.Err() != nil {
 			return
 		}
 		s.walkRoot(ctx, r, found)
+		if done != nil && ctx.Err() == nil {
+			done(r)
+		}
 	}
 	if ctx.Err() == nil {
 		g.walkComplete.Store(true)

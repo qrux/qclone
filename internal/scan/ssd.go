@@ -51,6 +51,7 @@ func (c ssdCaller) Release(d *dispatch.File) {
 	if sf.refs.Add(-1) != 0 {
 		return
 	}
+	defer c.g.pending.Add(-1)
 	s := c.s
 	if sf.fh != nil {
 		defer sf.fh.Close()

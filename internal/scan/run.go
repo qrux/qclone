@@ -112,7 +112,9 @@ func (s *Scan) Run(parent context.Context) Result {
 		}
 	}
 	disp := s.startDisplay()
+	ctlDone := s.control()
 	s.read(ctx)
+	ctlDone()
 	if h := s.opt.Hooks; h != nil && h.Panic {
 		panic("a test hook's panic")
 	}
@@ -134,8 +136,11 @@ func (s *Scan) read(ctx context.Context) {
 		go func(g *group) {
 			defer wg.Done()
 			if g.hdd {
-				s.walkGroup(ctx, g, func(f *fileRec) { s.found(f, true) })
-				s.readHDD(ctx, g, g.files)
+				// Each ROOT walked to its end, then read in disk order.
+				s.walkGroup(ctx, g, func(f *fileRec) { s.found(f, true) }, func(*root) {
+					s.readHDD(ctx, g, g.files)
+					g.files = nil
+				})
 				return
 			}
 			done := make(chan struct{})
@@ -143,17 +148,27 @@ func (s *Scan) read(ctx context.Context) {
 				defer close(done)
 				g.d.Run(ctx)
 			}()
+			// Reading starts while the walk goes on; the next ROOT's walk
+			// waits until this one's files are all read.
 			s.walkGroup(ctx, g, func(f *fileRec) {
 				if s.found(f, false) {
+					g.pending.Add(1)
 					s.pushSSD(f)
 				}
-			})
+			}, func(*root) { s.idle(ctx, g) })
 			g.d.Queue().Close()
 			s.wait(done)
 		}(g)
 	}
 	wg.Wait()
 	s.walkDone.Store(s.allWalked())
+}
+
+// idle waits until every file pushed to g's dispatcher is done with.
+func (s *Scan) idle(ctx context.Context, g *group) {
+	for g.pending.Load() > 0 && ctx.Err() == nil && !s.abandoned.Load() {
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // wait waits for readers, unless a second Ctrl-C said not to.
@@ -216,7 +231,7 @@ func (s *Scan) readFilesOnly(ctx context.Context) {
 					return
 				}
 				g.files = append(g.files, f)
-			})
+			}, nil)
 		}(g)
 	}
 	wg.Wait()
@@ -234,23 +249,26 @@ func (s *Scan) readFilesOnly(ctx context.Context) {
 		wg.Add(1)
 		go func(g *group) {
 			defer wg.Done()
-			var todo []*fileRec
+			// ROOT by ROOT, as in a full scan (5.6.1).
+			byRoot := map[*root][]*fileRec{}
 			for _, f := range g.files {
 				if bySize[f.m.size] == 1 {
 					f.state.Store(stUnique)
 					s.c.bytesSkipped.Add(f.m.size)
 					continue
 				}
-				todo = append(todo, f)
+				byRoot[f.root] = append(byRoot[f.root], f)
 			}
 			if g.hdd {
-				for _, f := range todo {
-					if ctx.Err() != nil {
-						return
+				for _, r := range g.roots {
+					for _, f := range byRoot[r] {
+						if ctx.Err() != nil {
+							return
+						}
+						s.lookExtents(f, s.pathOf(f.open))
 					}
-					s.lookExtents(f, s.pathOf(f.open))
+					s.readHDD(ctx, g, byRoot[r])
 				}
-				s.readHDD(ctx, g, todo)
 				return
 			}
 			done := make(chan struct{})
@@ -258,8 +276,12 @@ func (s *Scan) readFilesOnly(ctx context.Context) {
 				defer close(done)
 				g.d.Run(ctx)
 			}()
-			for _, f := range todo {
-				s.pushSSD(f)
+			for _, r := range g.roots {
+				for _, f := range byRoot[r] {
+					g.pending.Add(1)
+					s.pushSSD(f)
+				}
+				s.idle(ctx, g)
 			}
 			g.d.Queue().Close()
 			s.wait(done)
@@ -286,4 +308,46 @@ func (s *Scan) code() int {
 func (s *Scan) LogPanic(err error) {
 	s.errs.Log("panic", "qclone", err)
 	s.errs.Close()
+}
+
+// control marks stuck reads, measures split reads and steps the tuners of
+// every SSD group's dispatcher every 20 ms, as copy mode's control loop does
+// (5.7.2). It returns the function that stops it.
+func (s *Scan) control() func() {
+	quit := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(20 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-quit:
+				return
+			case now := <-t.C:
+				for _, g := range s.groups {
+					if g.d != nil {
+						g.d.Tick(now, s.nearEnd(g, now))
+					}
+				}
+				if h := s.opt.Hooks; h != nil && h.Tick != nil {
+					h.Tick(s)
+				}
+			}
+		}
+	}()
+	return func() {
+		close(quit)
+		<-done
+	}
+}
+
+// nearEnd: under 10 s of reading left on g, too little to measure by.
+func (s *Scan) nearEnd(g *group, now time.Time) bool {
+	if !g.walked.Load() {
+		return false
+	}
+	left := g.bytesFound.Load() - g.bytesRead.Load()
+	r, ok := g.meter.Rate(now)
+	return ok && float64(left) < r*10
 }

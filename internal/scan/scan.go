@@ -76,6 +76,8 @@ type Hooks struct {
 	Panic bool
 	// SerialHash names chunks on the reading goroutine, one at a time.
 	SerialHash bool
+	// Tick is called by the control loop every 20 ms.
+	Tick func(s *Scan)
 	// NoMap makes the clone check find path's extents unreadable.
 	NoMap func(path string) bool
 }

@@ -14,6 +14,7 @@ import (
 	"qclone/internal/errlog"
 	"qclone/internal/exit"
 	"qclone/internal/plan"
+	"qclone/internal/sim"
 	"qclone/internal/sysmem"
 	"qclone/internal/ui"
 )
@@ -259,16 +260,16 @@ func (s *Scan) checkAtime() *exit.Refusal {
 // and settles the memory budget and the SSD hold (5.7.3, 5.13.7; 17).
 func (s *Scan) groupDisks() *exit.Refusal {
 	byName := map[string]*group{}
+	bySim := map[sim.Drive]*group{}
 	var unknown *group
 	for i, r := range s.roots {
 		var g *group
 		if d := s.opt.Sim[i]; d != nil {
 			// A simulated disk is its own disk, whatever it's called.
-			key := fmt.Sprintf("sim %p", d)
-			if g = byName[key]; g == nil {
+			if g = bySim[d]; g == nil {
 				g = &group{name: d.Info().Name, src: d, drive: d}
 				g.hdd = d.Info().Medium == "Rotational"
-				byName[key] = g
+				bySim[d] = g
 				s.groups = append(s.groups, g)
 			}
 		} else if src, err := devstat.ForPath(r.abs); err == nil {
