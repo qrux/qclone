@@ -1313,6 +1313,12 @@ func (d *Dispatcher) Stats(now time.Time) Stats {
 	return s
 }
 
+// OpenFiles is how many files have regions still to hand out.
+func (d *Dispatcher) OpenFiles() int { return int(d.openNow.Load()) }
+
+// SetMaxOpen sets the most files open at once; call it before Run.
+func (d *Dispatcher) SetMaxOpen(n int) { d.opt.MaxOpen = max(1, n) }
+
 // InFlight is the reads out now, in all lanes.
 func (d *Dispatcher) InFlight() int64 {
 	var n int64

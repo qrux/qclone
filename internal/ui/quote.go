@@ -9,7 +9,7 @@ import (
 // ShellQuote writes a path so it can be pasted into a POSIX shell (zsh, bash)
 // as it stands and can't act on the terminal (spec qclone-v7.3 5.17.8). A
 // path that's valid UTF-8 with no control byte (below 0x20, 0x7f, or a C1
-// control, U+0080 to U+009F) goes in single quotes, each ' as '\''. Anything
+// control, U+0080 to U+009F) goes in single quotes, each ' as '\”. Anything
 // else goes in the $'...' form, with each control, and each byte that isn't
 // part of valid UTF-8, as \xNN (a C1 control as its two UTF-8 bytes), and \
 // and ' as \\ and \'. Every path the scan, the study, --remove-revfs-xattrs

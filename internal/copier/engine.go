@@ -313,7 +313,7 @@ type Engine struct {
 	startErr               error // why Run can't start (the scratch disk)
 
 	readFault    func(show string, off int64, n int) error // tests only
-	beforeVerify func(show string, part *os.File)           // tests only: runs before a part is read back for --verify
+	beforeVerify func(show string, part *os.File)          // tests only: runs before a part is read back for --verify
 }
 
 // New prepares a run.
@@ -323,15 +323,15 @@ func New(p *plan.Plan, opt Options) *Engine {
 	}
 	now := time.Now()
 	e := &Engine{
-		plan:       p,
-		opt:        opt,
-		start:      now,
-		global:     rate.New(now),
-		active:     map[*file]struct{}{},
-		tmps:       map[string]bool{},
-		fold:       !caseSensitive(existingAncestor(p.Dst)),
-		stallLine:  opt.StallLine,
-		dirByDst:   map[string]*dirState{},
+		plan:      p,
+		opt:       opt,
+		start:     now,
+		global:    rate.New(now),
+		active:    map[*file]struct{}{},
+		tmps:      map[string]bool{},
+		fold:      !caseSensitive(existingAncestor(p.Dst)),
+		stallLine: opt.StallLine,
+		dirByDst:  map[string]*dirState{},
 	}
 	if e.stallLine <= 0 {
 		e.stallLine = defaultStallLine

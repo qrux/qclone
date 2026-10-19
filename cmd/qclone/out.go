@@ -7,6 +7,7 @@ import (
 
 	"qclone/internal/exit"
 	"qclone/internal/tty"
+	"qclone/internal/ui"
 )
 
 // Where qclone's output goes (spec qclone-v7.3 8.9, as amended by Q): its own
@@ -219,3 +220,5 @@ A refusal changes nothing and creates nothing. Its reason goes to the
 terminal, or with no terminal to stderr as a short line that names no
 path but, at most, a volume's mount point.
 `
+
+var quote = ui.ShellQuote

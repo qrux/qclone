@@ -321,9 +321,6 @@ func hexRun(s string) bool {
 	return false
 }
 
-
-
-
 func newEngine(t *testing.T, args []string, o Options) (*plan.Plan, *Engine) {
 	t.Helper()
 	p, err := plan.Resolve(args)
