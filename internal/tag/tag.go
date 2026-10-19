@@ -88,3 +88,7 @@ func Remove(path string, keep bool) error {
 
 // Decode reads tags from the attribute's value.
 func Decode(b []byte) ([]string, error) { return decodeTags(b) }
+
+// Encode is the attribute's value for tags, as Finder writes it (each tag's
+// name, then a newline and its color number when it has one).
+func Encode(tags []string) []byte { return encodeTags(tags) }

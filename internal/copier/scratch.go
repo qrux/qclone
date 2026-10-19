@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+
+	"qclone/internal/nocache"
 )
 
 const segmentSize = 256 << 20
@@ -62,7 +64,7 @@ func (s *scratch) put(b []byte) (*segment, int64, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-		noCache(f) // it's there to spare RAM: don't let the cache take it back
+		nocache.Set(f) // it's there to spare RAM: don't let the cache take it back
 		if s.cur != nil && s.cur.live == 0 {
 			s.remove(s.cur)
 		}

@@ -12,17 +12,11 @@ class Qclone < Formula
 
   def install
     system "go", "build", *std_go_args(ldflags: "-s -w -X main.version=#{version}"), "./cmd/qclone"
-    # qclone-sign signs each file's hashes with a Secure Enclave key. It's
-    # Swift (CryptoKit has no C interface); the Command Line Tools' swiftc
-    # builds it. qclone looks for it beside itself.
-    system "swiftc", "-O", "-module-cache-path", buildpath/"swift-module-cache",
-           "-o", bin/"qclone-sign", "cmd/qclone-sign/main.swift"
   end
 
   test do
+    # --version is one of the two things qclone prints to stdout (--help is
+    # the other); everything else goes to the terminal.
     assert_equal "qclone #{version}", shell_output("#{bin}/qclone --version").strip
-    # Run with no command, it prints its usage and exits 2. (Its real work,
-    # "serve", asks for Touch ID, so the test leaves it alone.)
-    assert_match "usage: qclone-sign", shell_output("#{bin}/qclone-sign 2>&1", 2)
   end
 end

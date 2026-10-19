@@ -2,135 +2,37 @@
 // fresh and slow as it reads, keeps fresh reads flowing while slow data grinds
 // in a lane of its own, measures the drive instead of assuming it, shows a rate
 // that never reads zero while data is moving, and keeps errors out of the
-// terminal.
+// terminal. It also scans trees for duplication (--scan), read-only, and
+// removes v6.2's old hash records (--remove-revfs-xattrs).
+//
+// qclone never writes to standard output, except --help and --version: what
+// it shows goes to the terminal's /dev/tty, and with no terminal it shows
+// nothing (spec qclone-v7.3 8.5, as amended by Q).
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"runtime"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"qclone/internal/copier"
+	"qclone/internal/errlog"
+	"qclone/internal/exit"
 	"qclone/internal/plan"
-	"qclone/internal/sign"
 	"qclone/internal/sim"
 	"qclone/internal/tuner"
 	"qclone/internal/ui"
 )
-
-const usage = `usage: qclone [flags] SRC [SRC...] DST
-       qclone --survey [--layout L] FOLDER
-
-Copies each SRC into the directory DST (created if missing):
-  qclone /path/to/source  DST    copies the directory: DST/source/...
-  qclone /path/to/source/ DST    copies what's inside it: DST/...
-Files already at DST with the same size and modification time are skipped
-(and, when both sides carry hash records with the same salt, the same hashes).
-
-Each disk is solid state (ssd) or spinning (hdd), from what it says:
-  ssd -> ssd  read as below (lanes, tries, probes), written anywhere
-  ssd -> hdd  one writer, through the files in layout order; reads run ahead
-  hdd -> ssd  the source read in disk order, flat out; written anywhere
-  hdd -> hdd  disk order into a buffer, a subtree at a time; written in order
-
-Every file copied gets salted SHA-256 and BLAKE3 hashes in extended attributes
-(user.qrux.revfs.*), signed with a Secure Enclave key (one Touch ID per run),
-on the copy and on the source alike, unless the source has a problem.
-Anything not finished wears Finder's yellow tag.
-
-flags:
-Reading an SSD: each 32 MiB of a file is a region, judged by its reads: fresh
-while they come back within 50 ms, slow (quarantined) once one doesn't. Once
-there's nothing new to look at, 8 slots probe slow regions again, oldest
-verdict first, in case they read fast now.
-
-  -j, --readers N      flying reads at the start (default 4): reads of fresh
-                       regions. Raised 4 at a time while that makes them faster
-      --max-readers N  most flying reads, if you want a limit (default: none;
-                       they're raised only while that pays; 256 at most)
-      --slow-lane N    keep N reads of slow regions going, measured otherwise
-                       (from 4, at most the queue length less 8, or half a
-                       queue of 16 or less); 0: none
-      --queue N        most reads in flight in all, which with the default
-                       chunk is commands to the drive (default: measured at
-                       the start on fresh data, else 32)
-      --no-lanes       read every region alike, files in order, --readers at a
-                       time with one read each (rclone's way, to compare)
-      --chunk SIZE     bytes per read, e.g. 64K, 4M (default: the largest read
-                       the source disk takes in one command, at most 256K, so
-                       one read is one command; when the disk doesn't say,
-                       its own counters show it, and the chunk shrinks to fit)
-      --order ORDER    to an SSD: hash (default): by a hash of each path, among
-                       the next 1,024 files found, to mix old and new data;
-                       dfs: depth first, names sorted; dirent: depth first, as
-                       the disk lists them
-      --fixed          don't tune: keep --readers and --slow-lane as given
-
-Spinning disks:
-      --layout L       the order files land on a spinning destination: finder
-                       (each folder's files in Finder's order, then its
-                       folders) or unix (names byte by byte, files and folders
-                       together). Default: finder on APFS and HFS+, else unix
-      --buffer SIZE    RAM for reading ahead of the writer, e.g. 16G (default:
-                       the smaller of free and half of available memory)
-      --scratch FOLDER a folder on a spare SSD for what the RAM can't hold
-      --medium-src ssd|hdd, --medium-dst ssd|hdd
-                       override what a disk says it is (enclosures and RAID
-                       controllers can say the wrong thing)
-      --no-erc         don't cap a spinning source's error recovery at 7 s
-                       (smartctl -l scterc,70,70, tried when smartctl is there)
-A spinning source is read in three phases: a sweep in disk order that skips
-past any read slower than 0.5 s; a gentle return to what was skipped; then a
-grind of what still fails. A disk that shows a problem (a read error, its own
-error counters moving, a stall) gets nothing written to it; a destination
-with a problem stops the copy.
-
-Hashes:
-      --verify         read each file back from the destination, past the
-                       cache, and hash that: the hashes then certify what's
-                       on the disk, not just what was read
-      --no-sign        salted hashes only: no signature, so no Touch ID
-
-      --errors FILE    where errors go (default: <timestamp>-qclone-errors.txt
-                       here); source files that don't match their own hashes
-                       go to <timestamp>-qclone-mismatch.txt beside it
-      --rescue         install files that have unreadable spots, with zeros
-                       there (each spot is listed in the error file; a later
-                       run tries those spots again)
-      --cached         read and write through the OS file cache
-      --plain          no full-screen display: a status line every 10 seconds
-      --no-color       no colors
-      --simulate degraded|failing|bridged|spinning|weak
-                       pretend the source is a degraded SSD (for a demo or a
-                       test); "failing" adds some sectors that can't be read;
-                       "bridged" is one behind a bridge that cuts reads into
-                       64K commands, 32 at a time in the drive; "spinning" is
-                       a spinning disk with files scattered over it; "weak"
-                       adds weak spots that stall it
-      --survey         don't copy: report how FOLDER's files sit on their disk
-                       (extents, gaps, how far the layout is from disk order)
-      --version        print the version and exit
-  -h, --help           this help
-
-An interrupted copy resumes: rerun the same command and each file carries on
-from where it stopped. A spot the source can't read is narrowed down to 4 KiB;
-without --rescue that file isn't installed, and a rerun retries just its
-unreadable spots.
-
-Errors never go to the terminal; they go to the error file, which is only
-created if there is an error. Exit status: 0 done, 1 some errors, 2 bad
-arguments, 130 stopped.
-`
 
 func main() { os.Exit(run(os.Args[1:])) }
 
@@ -171,7 +73,7 @@ func versionString() string {
 func parseSize(s string) (int, error) {
 	n, err := parseSize64(s)
 	if err != nil || n > 1<<31 {
-		return 0, fmt.Errorf("bad size %q", s)
+		return 0, fmt.Errorf("bad size")
 	}
 	return int(n), nil
 }
@@ -193,54 +95,98 @@ func parseSize64(s string) (int64, error) {
 	}
 	n, err := strconv.ParseInt(t, 10, 64)
 	if err != nil || n <= 0 || n > (1<<62)/mult {
-		return 0, fmt.Errorf("bad size %q", s)
+		return 0, fmt.Errorf("bad size")
 	}
 	return n * mult, nil
 }
 
-func run(args []string) (code int) {
-	started := time.Now()
+// flags is every flag, parsed.
+type flags struct {
+	set map[string]bool // the flags given
+
+	readers, maxReaders, slowLane, queue int
+	noLanes, fixed, cached, plain        bool
+	noColor, rescue, verify, noERC       bool
+	order, chunk, errors, simulate       string
+	layout, buffer, scratch              string
+	mediumSrc, mediumDst                 string
+	help, version                        bool
+
+	survey, scan, maskStudy, remove bool
+	duplog, maskStats               string
+	filesOnly, crossMounts          bool
+	ignoreNoatime, apply            bool
+}
+
+// The modes, and the flags each takes beyond --help and --version. A flag
+// given in a mode that doesn't take it is refused (exit 16), so nothing on
+// the command line suggests a scan writes (spec qclone-v7.3 5.1.5, 5.21.3,
+// 7.6).
+var (
+	readFlags = []string{"errors", "cached", "medium-src", "readers", "j", "max-readers", "slow-lane", "queue", "no-lanes", "fixed", "chunk", "buffer", "plain", "no-color", "cross-mounts", "ignore-noatime"}
+	modeFlags = map[string][]string{
+		"copy":                {"readers", "j", "max-readers", "slow-lane", "queue", "no-lanes", "order", "chunk", "fixed", "errors", "cached", "rescue", "plain", "no-color", "simulate", "verify", "layout", "buffer", "scratch", "medium-src", "medium-dst", "no-erc"},
+		"survey":              {"survey", "layout", "plain", "no-color"},
+		"scan":                append([]string{"scan", "duplog", "files-only"}, readFlags...),
+		"mask-study":          append([]string{"mask-study", "create-fastcdc-mask-stats"}, readFlags...),
+		"remove-revfs-xattrs": {"remove-revfs-xattrs", "apply", "cross-mounts", "errors", "plain", "no-color"},
+	}
+	// owner is the mode a flag belongs to, for the refusal's wording, when
+	// it belongs to only one.
+	owner = map[string]string{
+		"duplog": "--scan", "files-only": "--scan",
+		"create-fastcdc-mask-stats": "--mask-study",
+		"apply":                     "--remove-revfs-xattrs",
+		"cross-mounts":              "--scan, --mask-study or --remove-revfs-xattrs",
+		"ignore-noatime":            "--scan or --mask-study",
+	}
+)
+
+// parse reads args. Flags may come anywhere, as with rclone; "--" ends them.
+func parse(args []string) (*flags, []string, *exit.Refusal) {
+	f := &flags{}
 	fs := flag.NewFlagSet("qclone", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var readers int
-	fs.IntVar(&readers, "readers", 4, "")
-	fs.IntVar(&readers, "j", 4, "")
-	maxReaders := fs.Int("max-readers", 256, "")
-	slowLane := fs.Int("slow-lane", 4, "")
-	queue := fs.Int("queue", 0, "")
-	noLanes := fs.Bool("no-lanes", false, "")
-	orderFlag := fs.String("order", "hash", "")
-	chunkFlag := fs.String("chunk", "", "")
-	fixed := fs.Bool("fixed", false, "")
-	errPath := fs.String("errors", "", "")
-	cached := fs.Bool("cached", false, "")
-	rescue := fs.Bool("rescue", false, "")
-	plainOnly := fs.Bool("plain", false, "")
-	noColor := fs.Bool("no-color", false, "")
-	simulate := fs.String("simulate", "", "")
-	noSign := fs.Bool("no-sign", false, "")
-	verify := fs.Bool("verify", false, "")
-	signBench := fs.Int("sign-bench", 0, "")
-	surveyFlag := fs.Bool("survey", false, "")
-	mtimeProbe := fs.Bool("mtime-probe", false, "")
-	layoutFlag := fs.String("layout", "", "")
-	bufferFlag := fs.String("buffer", "", "")
-	scratchFlag := fs.String("scratch", "", "")
-	mediumSrc := fs.String("medium-src", "", "")
-	mediumDst := fs.String("medium-dst", "", "")
-	noERC := fs.Bool("no-erc", false, "")
-	var help bool
-	showVersion := fs.Bool("version", false, "")
-	fs.BoolVar(&help, "help", false, "")
-	fs.BoolVar(&help, "h", false, "")
-
-	// Flags may come anywhere, as with rclone; "--" ends them.
+	fs.IntVar(&f.readers, "readers", 4, "")
+	fs.IntVar(&f.readers, "j", 4, "")
+	fs.IntVar(&f.maxReaders, "max-readers", 256, "")
+	fs.IntVar(&f.slowLane, "slow-lane", 4, "")
+	fs.IntVar(&f.queue, "queue", 0, "")
+	fs.BoolVar(&f.noLanes, "no-lanes", false, "")
+	fs.StringVar(&f.order, "order", "hash", "")
+	fs.StringVar(&f.chunk, "chunk", "", "")
+	fs.BoolVar(&f.fixed, "fixed", false, "")
+	fs.StringVar(&f.errors, "errors", "", "")
+	fs.BoolVar(&f.cached, "cached", false, "")
+	fs.BoolVar(&f.rescue, "rescue", false, "")
+	fs.BoolVar(&f.plain, "plain", false, "")
+	fs.BoolVar(&f.noColor, "no-color", false, "")
+	fs.StringVar(&f.simulate, "simulate", "", "")
+	fs.BoolVar(&f.verify, "verify", false, "")
+	fs.BoolVar(&f.survey, "survey", false, "")
+	fs.StringVar(&f.layout, "layout", "", "")
+	fs.StringVar(&f.buffer, "buffer", "", "")
+	fs.StringVar(&f.scratch, "scratch", "", "")
+	fs.StringVar(&f.mediumSrc, "medium-src", "", "")
+	fs.StringVar(&f.mediumDst, "medium-dst", "", "")
+	fs.BoolVar(&f.noERC, "no-erc", false, "")
+	fs.BoolVar(&f.scan, "scan", false, "")
+	fs.StringVar(&f.duplog, "duplog", "", "")
+	fs.BoolVar(&f.filesOnly, "files-only", false, "")
+	fs.BoolVar(&f.crossMounts, "cross-mounts", false, "")
+	fs.BoolVar(&f.ignoreNoatime, "ignore-noatime", false, "")
+	fs.BoolVar(&f.maskStudy, "mask-study", false, "")
+	fs.StringVar(&f.maskStats, "create-fastcdc-mask-stats", "", "")
+	fs.BoolVar(&f.remove, "remove-revfs-xattrs", false, "")
+	fs.BoolVar(&f.apply, "apply", false, "")
+	fs.BoolVar(&f.version, "version", false, "")
+	fs.BoolVar(&f.help, "help", false, "")
+	fs.BoolVar(&f.help, "h", false, "")
 	var pos []string
 	rest := args
 	for len(rest) > 0 {
 		if err := fs.Parse(rest); err != nil {
-			fmt.Fprintf(os.Stderr, "qclone: %v\n\n%s", err, usage)
-			return 2
+			return nil, nil, exit.New(exit.Usage, "%s", flagError(err))
 		}
 		rest = fs.Args()
 		if len(rest) == 0 {
@@ -253,80 +199,224 @@ func run(args []string) (code int) {
 		pos = append(pos, rest[0])
 		rest = rest[1:]
 	}
-	if *showVersion {
-		fmt.Println(versionString())
-		return 0
+	f.set = map[string]bool{}
+	fs.Visit(func(fl *flag.Flag) { f.set[fl.Name] = true })
+	return f, pos, nil
+}
+
+// flagError is the flag package's complaint, without a flag's value, which
+// could be a path: "invalid value "x" for flag -readers: ..." becomes
+// "--readers: bad value".
+func flagError(err error) string {
+	msg := err.Error()
+	if strings.HasPrefix(msg, "invalid value ") || strings.HasPrefix(msg, "invalid boolean value ") {
+		if i := strings.Index(msg, " for flag -"); i >= 0 {
+			name := msg[i+len(" for flag -"):]
+			if j := strings.IndexByte(name, ':'); j >= 0 {
+				name = name[:j]
+			}
+			return "--" + strings.TrimLeft(name, "-") + ": bad value"
+		}
+		return "a flag has a bad value"
 	}
-	if help {
-		fmt.Print(usage)
-		return 0
+	return msg // "flag provided but not defined: -x", "flag needs an argument: -x": names only the flag
+}
+
+// mode is which mode the flags choose, or a refusal (exit 16) when they name
+// two, or a flag the mode doesn't take.
+func (f *flags) mode() (string, *exit.Refusal) {
+	var modes []string
+	for _, m := range []string{"survey", "scan", "mask-study", "remove-revfs-xattrs"} {
+		if f.set[m] {
+			modes = append(modes, m)
+		}
 	}
-	if *signBench > 0 {
-		return benchSigning(*signBench)
+	if len(modes) > 1 {
+		return "", exit.New(exit.Flags, "--%s can't be combined with --%s", modes[1], modes[0])
 	}
-	if *surveyFlag {
-		return runSurvey(pos, *layoutFlag)
+	mode := "copy"
+	if len(modes) == 1 {
+		mode = modes[0]
 	}
-	if *mtimeProbe {
-		return runMtimeProbe(pos)
+	ok := map[string]bool{}
+	for _, n := range modeFlags[mode] {
+		ok[n] = true
 	}
-	bad := func(format string, a ...interface{}) int {
-		fmt.Fprintf(os.Stderr, "qclone: "+format+"\n", a...)
-		return 2
+	var bad []string
+	for n := range f.set {
+		if !ok[n] && n != "help" && n != "h" && n != "version" {
+			bad = append(bad, n)
+		}
 	}
-	if *maxReaders < 1 || *maxReaders > 256 {
+	sort.Strings(bad)
+	if len(bad) > 0 {
+		n := bad[0]
+		if n == "j" {
+			n = "readers"
+		}
+		if mode == "copy" {
+			if o := owner[n]; o != "" {
+				return "", exit.New(exit.Flags, "--%s goes only with %s", n, o)
+			}
+		}
+		return "", exit.New(exit.Flags, "--%s can't be combined with --%s", n, mode)
+	}
+	return mode, nil
+}
+
+// reading is how a source is read, for copy mode and for the scan and the
+// study: the readers, the lanes, the tuners, the chunk, the cache.
+type reading struct {
+	readers, slowLane, queue int
+	slowFixed                bool
+	tuner                    tuner.Config
+	chunk                    int
+	buffer                   int64
+}
+
+// values checks the flags' values (exit 2 when one is bad). The line names
+// the flag, never its value.
+func (f *flags) values() (*reading, *exit.Refusal) {
+	bad := func(format string, a ...interface{}) (*reading, *exit.Refusal) {
+		return nil, exit.New(exit.Usage, format, a...)
+	}
+	if f.maxReaders < 1 || f.maxReaders > 256 {
 		return bad("--max-readers must be 1 to 256")
 	}
-	set := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	if !set["readers"] && !set["j"] && readers > *maxReaders {
-		readers = *maxReaders // only the default was over the cap
+	readers := f.readers
+	if !f.set["readers"] && !f.set["j"] && readers > f.maxReaders {
+		readers = f.maxReaders // only the default was over the cap
 	}
-	if *slowLane < 0 || *slowLane > 256 {
+	if f.slowLane < 0 || f.slowLane > 256 {
 		return bad("--slow-lane must be 0 to 256")
 	}
-	if set["queue"] && (*queue < 1 || *queue > 256) {
+	if f.set["queue"] && (f.queue < 1 || f.queue > 256) {
 		return bad("--queue must be 1 to 256")
 	}
-	order, err := plan.ParseOrder(*orderFlag)
-	if err != nil {
-		return bad("%v", err)
+	if _, err := plan.ParseOrder(f.order); err != nil {
+		return bad("--order must be hash, dfs or dirent")
 	}
-	if readers < 1 || readers > *maxReaders {
-		return bad("--readers must be 1 to --max-readers (%d)", *maxReaders)
+	if readers < 1 || readers > f.maxReaders {
+		return bad("--readers must be 1 to --max-readers (%d)", f.maxReaders)
 	}
-	cfg := tuner.DefaultConfig()
-	cfg.MaxReaders = *maxReaders
-	chunk := 0 // the largest read the source disk takes in one command, at most 256K
-	if *chunkFlag != "" {
-		n, err := parseSize(*chunkFlag)
-		if err != nil {
-			return bad("%v", err)
-		}
-		if n < 4<<10 || n > 64<<20 {
+	r := &reading{readers: readers, slowLane: f.slowLane, queue: f.queue, slowFixed: f.set["slow-lane"], tuner: tuner.DefaultConfig()}
+	r.tuner.MaxReaders = f.maxReaders
+	if f.chunk != "" {
+		n, err := parseSize(f.chunk)
+		if err != nil || n < 4<<10 || n > 64<<20 {
 			return bad("--chunk must be 4K to 64M")
 		}
-		chunk = n
+		r.chunk = n
 	}
-	for _, m := range []struct{ flag, v string }{{"--medium-src", *mediumSrc}, {"--medium-dst", *mediumDst}} {
+	for _, m := range []struct{ flag, v string }{{"--medium-src", f.mediumSrc}, {"--medium-dst", f.mediumDst}} {
 		if m.v != "" && m.v != "ssd" && m.v != "hdd" {
 			return bad("%s must be ssd or hdd", m.flag)
 		}
 	}
-	var buffer int64
-	if *bufferFlag != "" {
-		if buffer, err = parseSize64(*bufferFlag); err != nil || buffer < 1<<20 {
+	if f.buffer != "" {
+		n, err := parseSize64(f.buffer)
+		if err != nil || n < 1<<20 {
 			return bad("--buffer must be at least 1M, as 512M or 16G")
 		}
+		r.buffer = n
 	}
-	if *scratchFlag != "" {
-		if fi, err := os.Stat(*scratchFlag); err != nil || !fi.IsDir() {
+	if f.scratch != "" {
+		if fi, err := os.Stat(f.scratch); err != nil || !fi.IsDir() {
 			return bad("--scratch must be a folder")
 		}
 	}
+	if f.layout != "" {
+		if _, err := plan.ParseLayout(f.layout); err != nil {
+			return bad("--layout must be finder or unix")
+		}
+	}
+	switch f.simulate {
+	case "", "degraded", "failing", "bridged", "spinning", "weak":
+	default:
+		return bad("--simulate knows degraded, failing, bridged, spinning and weak")
+	}
+	for _, n := range []struct{ flag, v string }{{"--duplog", f.duplog}, {"--create-fastcdc-mask-stats", f.maskStats}, {"--errors", f.errors}} {
+		if f.set[strings.TrimPrefix(n.flag, "--")] && n.v == "" {
+			return bad("%s needs a file name", n.flag)
+		}
+	}
+	return r, nil
+}
+
+func run(args []string) (code int) {
+	started := time.Now()
+	t := openTTY()
+	if t != nil {
+		defer t.Close()
+	}
+	var term io.Writer
+	if t != nil {
+		term = t
+	}
+	f, pos, r := parse(args)
+	if r != nil {
+		return refuse(term, r)
+	}
+	if f.version {
+		toStdout(versionString() + "\n")
+		return exit.OK
+	}
+	if f.help {
+		toStdout(usage)
+		return exit.OK
+	}
+	mode, r := f.mode()
+	if r != nil {
+		return refuse(term, r)
+	}
+	rd, r := f.values()
+	if r != nil {
+		return refuse(term, r)
+	}
+	switch mode {
+	case "survey":
+		return runSurvey(term, pos, f.layout)
+	case "scan", "mask-study":
+		return runScan(t, mode, f, rd, pos, args, started)
+	case "remove-revfs-xattrs":
+		return runRemove(t, f, pos, args, started)
+	}
+	return runCopy(t, f, rd, pos, args, started)
+}
+
+// copyRefusal turns plan.Resolve's refusal into its exit status (5.20).
+func copyRefusal(err error) *exit.Refusal {
+	code := exit.Usage
+	switch {
+	case errors.Is(err, plan.ErrSource):
+		code = exit.Source
+	case errors.Is(err, plan.ErrNotDir):
+		code = exit.DstFile
+	case errors.Is(err, plan.ErrNested):
+		code = exit.Into
+	case errors.Is(err, plan.ErrCollide):
+		code = exit.Collide
+	}
+	r := exit.New(code, "%s", err.Error())
+	var pe *plan.Error
+	if errors.As(err, &pe) {
+		for _, a := range pe.Named {
+			r.Name(a.What, ui.ShellQuote(a.Path))
+		}
+	}
+	return r
+}
+
+// copyPanicHook runs once per display tick; tests make it panic.
+var copyPanicHook func()
+
+func runCopy(t *os.File, f *flags, rd *reading, pos, args []string, started time.Time) (code int) {
+	var term io.Writer
+	if t != nil {
+		term = t
+	}
 	var dev sim.Drive // an interface: left nil, not a nil pointer, when not simulating
-	switch *simulate {
-	case "":
+	switch f.simulate {
 	case "degraded":
 		dev = sim.NewDevice(sim.Degraded())
 	case "failing":
@@ -337,125 +427,94 @@ func run(args []string) (code int) {
 		dev = sim.NewHDD(sim.Spinning())
 	case "weak":
 		dev = sim.NewHDD(sim.WeakSpinning())
-	default:
-		return bad("--simulate knows \"degraded\", \"failing\", \"bridged\", \"spinning\" and \"weak\"")
 	}
 	p, err := plan.Resolve(pos)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "qclone: %v\n\n%s", err, usage)
-		return 2
+		return refuse(term, copyRefusal(err))
 	}
+	order, _ := plan.ParseOrder(f.order)
 	layout := plan.DefaultLayout(plan.FSType(plan.Existing(p.Dst)))
-	if *layoutFlag != "" {
-		if layout, err = plan.ParseLayout(*layoutFlag); err != nil {
-			return bad("%v", err)
-		}
+	if f.layout != "" {
+		layout, _ = plan.ParseLayout(f.layout)
 	}
-	if *errPath == "" {
-		*errPath = copier.DefaultErrorPath(started)
+	errPath := f.errors
+	if errPath == "" {
+		errPath = errlog.DefaultPath(started)
 	}
-	errLog := copier.NewErrorLog(*errPath, args, started)
+	errLog := errlog.New(errPath, args, started)
 	defer errLog.Close()
-	mismatchLog := copier.NewMismatchLog(copier.MismatchPath(*errPath, started), args, started)
-	defer mismatchLog.Close()
 
-	// The signing key: one Touch ID now, for the whole run.
-	var signer sign.Signer
-	if runtime.GOOS == "darwin" && !*noSign {
-		var err error
-		if signer, err = startSigner(); err != nil {
-			fmt.Fprintf(os.Stderr, "qclone: can't sign the hashes: %v\nqclone: --no-sign copies with salted hashes only (no Touch ID)\n", err)
-			return 2
-		}
-		defer signer.Close()
-	}
-
-	// Where the display goes: the terminal if stdout is one; otherwise
-	// /dev/tty (so file names show on screen but never reach a pipe or log),
-	// with a plain status line on stdout.
-	var tty *os.File
-	if !*plainOnly {
-		if ui.IsTerminal(os.Stdout) {
-			tty = os.Stdout
-		} else if f, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0); err == nil {
-			if ui.IsTerminal(f) {
-				tty = f
-			} else {
-				f.Close()
-			}
-		}
-	}
-	var plainOut *ui.Plain
-	if tty != os.Stdout {
-		plainOut = ui.NewPlain(os.Stdout, 10*time.Second)
-	}
-	color := tty != nil && !*noColor && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
-
+	color := t != nil && !f.noColor && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 	eng := copier.New(p, copier.Options{
-		Readers:      readers,
-		Tuner:        cfg,
-		SlowLane:     *slowLane,
-		SlowFixed:    set["slow-lane"],
-		Queue:        *queue,
-		NoLanes:      *noLanes,
-		Chunk:        chunk,
-		Fixed:        *fixed,
-		Cached:       *cached,
+		Readers:      rd.readers,
+		Tuner:        rd.tuner,
+		SlowLane:     rd.slowLane,
+		SlowFixed:    rd.slowFixed,
+		Queue:        rd.queue,
+		NoLanes:      f.noLanes,
+		Chunk:        rd.chunk,
+		Fixed:        f.fixed,
+		Cached:       f.cached,
 		ModifyWindow: time.Second,
 		Retries:      3,
 		Errors:       errLog,
 		Sim:          dev,
-		Rescue:       *rescue,
+		Rescue:       f.rescue,
 		Order:        order,
-		Signer:       signer,
-		Mismatches:   mismatchLog,
-		Verify:       *verify,
+		Verify:       f.verify,
 		Layout:       layout,
-		Buffer:       buffer,
-		Scratch:      *scratchFlag,
-		SrcMedium:    *mediumSrc,
-		DstMedium:    *mediumDst,
-		NoERC:        *noERC,
+		Buffer:       rd.buffer,
+		Scratch:      f.scratch,
+		SrcMedium:    f.mediumSrc,
+		DstMedium:    f.mediumDst,
+		NoERC:        f.noERC,
 	})
 	hist := ui.NewHistory(eng.Snapshot().Start)
 	var tui *ui.TUI
-	// A bug in the display must not leave the terminal unusable or dump a
-	// trace on the screen: restore the terminal and put the trace in the
-	// error file.
+	var plainOut *ui.Plain
+	// A bug must not leave the terminal unusable or dump a trace on the
+	// screen: restore the terminal and put the trace in the error file.
 	defer func() {
-		if r := recover(); r != nil {
+		if rec := recover(); rec != nil {
 			if tui != nil {
 				tui.Restore()
 			}
-			errLog.Log("panic", "qclone", fmt.Errorf("%v\n%s", r, debug.Stack()))
+			errLog.Log("panic", "qclone", fmt.Errorf("%v\n%s", rec, debug.Stack()))
 			errLog.Close()
-			fmt.Printf("qclone: stopped by an internal error; details in %s\n", filepath.Base(errLog.Path()))
-			code = 1
+			say(term, "qclone: stopped by an internal error; details in the error file (exit %d)\n", exit.Internal)
+			code = exit.Internal
 		}
 	}()
-	if tty != nil {
-		var srcs []string
-		for _, r := range p.Roots {
-			srcs = append(srcs, r.Arg)
+	if t != nil {
+		if f.plain {
+			plainOut = ui.NewPlain(t, 10*time.Second)
+		} else {
+			var srcs []string
+			for _, r := range p.Roots {
+				srcs = append(srcs, r.Arg)
+			}
+			tui = ui.NewTUI(t, ui.Frame{Color: color, Sources: srcs, Dst: p.Dst}, hist)
+			tui.Start()
+			defer tui.Restore()
 		}
-		tui = ui.NewTUI(tty, ui.Frame{Color: color, Sources: srcs, Dst: p.Dst}, hist)
-		tui.Start()
-		defer tui.Restore()
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sigs)
 	go func() {
-		<-sigs
+		if _, ok := <-sigs; !ok {
+			return
+		}
 		cancel()
 		<-sigs
 		if tui != nil {
 			tui.Restore()
 		}
 		errLog.Close()
-		os.Exit(130)
+		os.Exit(exit.Stopped)
 	}()
 
 	done := make(chan error, 1)
@@ -469,6 +528,9 @@ loop:
 		case runErr = <-done:
 			break loop
 		case <-tick.C:
+			if copyPanicHook != nil {
+				copyPanicHook()
+			}
 			s := eng.Snapshot()
 			hist.Record(s.Now, s.Rate, s.RateOK && s.RateSettled, s.Reading)
 			if tui != nil {
@@ -489,18 +551,19 @@ loop:
 		tui.Stop(final)
 	}
 	errLog.Close()
-	mismatchLog.Close()
-	for _, l := range ui.Summary(final) {
-		fmt.Println(l)
+	if term != nil {
+		for _, l := range ui.Summary(final) {
+			say(term, "%s\n", l)
+		}
 	}
 	if w := errLog.WriteErr(); w != nil && final.Errors > 0 {
-		fmt.Printf("qclone: could not write the error file: %v\n", w)
+		say(term, "qclone: could not write the error file: %v\n", w)
 	}
 	switch {
 	case final.Canceled:
-		return 130
+		return exit.Stopped
 	case runErr != nil || final.Errors > 0:
-		return 1
+		return exit.Errors
 	}
-	return 0
+	return exit.OK
 }

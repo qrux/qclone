@@ -1,24 +1,21 @@
 package copier
 
-// Records (spec v6.2 5.10 to 5.14, 6.1): extended attributes, hashes, the
-// yellow tag, and the problem state.
+// Attributes (spec v6.2 5.10, 6.1, as amended by qclone-v7.3 section 6):
+// extended attributes, --verify, the yellow tag, and the problem state.
 //
-// Every file qclone copies gets a hash record (package revfs): a salt, the
-// salted SHA-256 and BLAKE3 of its data, and, with a signing key, a Secure
-// Enclave signature of the two. The hashes come from the stream: each chunk
-// is hashed as it's written, when it's the next one in the file; a chunk
-// that arrives ahead of its turn (reads finish out of order) is held in RAM
-// until its turn, within a budget, and past the budget the rest of the file
-// is hashed by reading the part back before it's installed. The destination
-// and the source get the same record. A source that already carries a
-// current record lends it its salt, so what's read can be checked against
-// what was there (5.14); a mismatch goes to the mismatch file.
+// Copy mode writes no hash record and reads none: v6.2's user.qrux.revfs.*
+// records are gone (7.3 section 6), and a file already at the destination is
+// skipped by size and modification time alone, as in v5. With --verify each
+// file's bytes are hashed with unkeyed BLAKE3 as they're written (in order,
+// holding a chunk that arrives ahead of its turn within a budget), the part
+// is read back past the cache and hashed again, and the two must match. The
+// hashes live in memory only.
 //
-// Source extended attributes are copied to the destination (all but the
-// record's own, which is written fresh). Anything not finished wears
-// Finder's yellow tag: a directory from when it first has something to copy
-// in it until everything in it is done, and a file's part from when it's
-// created until it's installed whole.
+// Source extended attributes are copied to the destination, all but the old
+// records' (recordPrefix), so no copy made now carries one. Anything not
+// finished wears Finder's yellow tag: a directory from when it first has
+// something to copy in it until everything in it is done, and a file's part
+// from when it's created until it's installed whole.
 //
 // A disk enters the problem state, for the rest of the run, on: a read
 // error; its own error or retry counters moving; a read past the stall line;
@@ -40,9 +37,8 @@ import (
 	"syscall"
 	"time"
 
+	"qclone/internal/blake3"
 	"qclone/internal/plan"
-	"qclone/internal/revfs"
-	"qclone/internal/sign"
 	"qclone/internal/sysmem"
 	"qclone/internal/tag"
 	"qclone/internal/xattr"
@@ -58,12 +54,22 @@ const holdBudget = 64 << 20
 // drive's own retries, which take seconds.
 const defaultStallLine = 500 * time.Millisecond
 
-// fileHash is a file's hashes, fed from the stream.
+// recordPrefix starts the names of v6.2's hash records. Copy mode never
+// copies one (keepXattr), and never reads or writes one.
+const recordPrefix = "user.qrux.revfs."
+
+// fileHash is a file's --verify hash, fed from the stream.
 type fileHash struct {
 	mu   sync.Mutex
-	h    *revfs.Hasher
+	h    *blake3.Hasher
+	n    int64 // bytes hashed so far
 	held map[int64][]byte
-	lost bool // a chunk couldn't be held: the rest is read back from the part
+	lost bool // a chunk couldn't be held: there's nothing to compare the read-back with
+}
+
+func (fh *fileHash) write(b []byte) {
+	fh.h.Write(b)
+	fh.n += int64(len(b))
 }
 
 // problem is a disk's sticky problem state.
@@ -106,11 +112,11 @@ func diskError(err error) bool {
 	return errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ENXIO) || errors.Is(err, syscall.ENODEV)
 }
 
-// keepXattr says which source attributes are copied: all but the record's own
-// (written fresh); on Linux, only user. names (the others need privileges, or
-// are another system's, such as com.apple.).
+// keepXattr says which source attributes are copied: all but v6.2's hash
+// records (recordPrefix); on Linux, only user. names (the others need
+// privileges, or are another system's, such as com.apple.).
 func keepXattr(name string) bool {
-	if revfs.Ours(name) {
+	if strings.HasPrefix(name, recordPrefix) {
 		return false
 	}
 	return runtime.GOOS != "linux" || strings.HasPrefix(name, "user.")
@@ -287,50 +293,15 @@ func (e *Engine) tagRemove(path string, keep bool) {
 	tag.Remove(path, keep)
 }
 
-// readSourceRecord returns the record a source file carries, if it describes
-// the file as it is now.
-func (e *Engine) readSourceRecord(path string, size int64, mtime time.Time, res time.Duration) *revfs.Record {
-	r, err := revfs.Read(path)
-	if err != nil || r == nil || !r.Fresh(size, mtime, res) {
-		return nil
+// startHash readies f's --verify hash, unkeyed BLAKE3 of its bytes as they're
+// written. Without --verify nothing is hashed. What an earlier run wrote can
+// only be hashed by reading it back, so a resumed file isn't hashed from the
+// stream.
+func (e *Engine) startHash(f *file) {
+	if !e.opt.Verify {
+		return
 	}
-	return r
-}
-
-// unchangedByHash applies the skip rule once size and modification time
-// match (5.12): when both sides carry current records with the same salt, the
-// hashes must match too; otherwise size and time decide, as in v5.
-func (e *Engine) unchangedByHash(f *file, dst string, dfi os.FileInfo) bool {
-	if f.srcRec == nil {
-		return true
-	}
-	d := e.readSourceRecord(dst, dfi.Size(), dfi.ModTime(), e.dstRes)
-	if d == nil || d.Salt != f.srcRec.Salt {
-		return true // hashes that can't be compared without reading data
-	}
-	if d.SameHash(f.srcRec) {
-		return true
-	}
-	e.hashDiffers.Add(1)
-	return false
-}
-
-// startHash readies f's hashing: the source's salt when it has a current
-// record (so the two can be compared), else a new one.
-func (e *Engine) startHash(f *file) error {
-	salt := [32]byte{}
-	if f.srcRec != nil {
-		salt = f.srcRec.Salt
-	} else {
-		var err error
-		if salt, err = revfs.NewSalt(); err != nil {
-			return err
-		}
-	}
-	f.hash = &fileHash{h: revfs.NewHasher(salt)}
-	// What an earlier run wrote can only be hashed by reading it back.
-	f.hash.lost = f.resuming
-	return nil
+	f.hash = &fileHash{h: blake3.New(), lost: f.resuming}
 }
 
 // feed hashes a chunk just written at off, if it's next; one that's ahead of
@@ -345,17 +316,17 @@ func (e *Engine) feed(f *file, off int64, b []byte) {
 	if fh.lost {
 		return
 	}
-	switch at := fh.h.Len(); {
+	switch at := fh.n; {
 	case off == at:
-		fh.h.Write(b)
+		fh.write(b)
 		for {
-			next, ok := fh.held[fh.h.Len()]
+			next, ok := fh.held[fh.n]
 			if !ok {
 				break
 			}
-			delete(fh.held, fh.h.Len())
+			delete(fh.held, fh.n)
 			e.held.Add(-int64(len(next)))
-			fh.h.Write(next)
+			fh.write(next)
 		}
 	case off > at:
 		if e.held.Add(int64(len(b))) > holdBudget {
@@ -368,7 +339,7 @@ func (e *Engine) feed(f *file, off int64, b []byte) {
 		}
 		fh.held[off] = append([]byte(nil), b...)
 	default:
-		e.dropHeld(fh) // written twice: start over from the part
+		e.dropHeld(fh) // written twice: nothing to compare the read-back with
 	}
 }
 
@@ -380,39 +351,38 @@ func (e *Engine) dropHeld(fh *fileHash) {
 	}
 }
 
-// finishHash completes f's hashes from the part (read back from where the
-// stream stopped, or all of it), and returns its record, unsigned. With
-// verify, the whole part is read back past the cache and hashed again, and
-// must match what was hashed from the stream.
-func (e *Engine) finishHash(f *file, df *os.File, verify bool) (*revfs.Record, error) {
+// verifyPart is --verify for one finished part: it's read back past the
+// cache and hashed, and must match what was hashed from the stream. When the
+// stream couldn't be hashed in order (reads too far out of order for the
+// hold, or a resumed file), the part is still read back, with nothing to
+// compare it to. Both hashes live in memory only.
+func (e *Engine) verifyPart(f *file, df *os.File) error {
 	fh := f.hash
+	if fh == nil {
+		return nil
+	}
+	if e.beforeVerify != nil {
+		e.beforeVerify(f.show, df)
+	}
 	fh.mu.Lock()
 	defer fh.mu.Unlock()
-	streamed := !fh.lost && fh.h.Len() == f.size
-	if !streamed {
-		if fh.lost {
-			fh.h = revfs.NewHasher(fh.h.Record(f.mtime).Salt)
-		}
-		if err := hashFrom(fh.h, df, fh.h.Len(), f.size); err != nil {
-			return nil, err
-		}
-		e.readBack.Add(1)
+	streamed := !fh.lost && fh.n == f.size
+	var want [32]byte
+	if streamed {
+		fh.h.Sum(want[:0])
 	}
 	e.dropHeld(fh)
-	rec := fh.h.Record(f.mtime)
-	if verify {
-		v := revfs.NewHasher(rec.Salt)
-		if err := hashFrom(v, df, 0, f.size); err != nil {
-			return nil, err
-		}
-		got := v.Record(f.mtime)
-		if streamed && !got.SameHash(rec) {
-			return nil, errVerify
-		}
-		e.verified.Add(1)
-		rec = got
+	h := blake3.New()
+	if err := hashFrom(h, df, 0, f.size); err != nil {
+		return err
 	}
-	return rec, nil
+	var got [32]byte
+	h.Sum(got[:0])
+	if streamed && got != want {
+		return errVerify
+	}
+	e.verified.Add(1)
+	return nil
 }
 
 var errVerify = errors.New("what was read back from the destination doesn't match what was written (--verify): not installed")
@@ -426,139 +396,27 @@ func hashFrom(h io.Writer, f *os.File, from, to int64) error {
 	return err
 }
 
-// signRecord signs r with the run's key, reusing the source's signature when
-// it's for the same hashes and checks under this key (so an unchanged file
-// costs the enclave nothing).
-func (e *Engine) signRecord(f *file, r *revfs.Record) {
-	s := e.opt.Signer
-	if s == nil {
-		return
-	}
-	id := s.KeyID()
-	if p := f.srcRec; p != nil && p.Signed() && p.SameHash(r) && bytes.Equal(p.KeyID, id) && sign.Verify(s.Public(), r.Message(), p.Sig) {
-		r.KeyID, r.Sig = p.KeyID, p.Sig
-		e.sigReused.Add(1)
-		return
-	}
-	t0 := time.Now()
-	sig, err := s.Sign(r.Message())
-	if err != nil {
-		if e.signFailed.Add(1) == 1 {
-			e.logErr("sign", f.src, fmt.Errorf("couldn't sign the hashes (the record is written unsigned; so are later ones that fail): %v", err))
-		}
-		return
-	}
-	e.signed.Add(1)
-	e.signTime.Add(int64(time.Since(t0)))
-	r.KeyID, r.Sig = id, sig
-}
-
-// checkSource compares what was read with the source's own record (5.14):
-// they share a salt, so a difference means the data changed under the same
-// size and time. It goes to the mismatch file and the display's red line.
-// The copy goes on with what was read; the source's record is left as it is.
-func (e *Engine) checkSource(f *file, r *revfs.Record) bool {
-	if f.srcRec == nil || f.srcRec.SameHash(r) {
-		return true
-	}
-	e.mismatches.Add(1)
-	if e.opt.Mismatches != nil {
-		e.opt.Mismatches.Log("hash", f.src, fmt.Errorf("what was read doesn't match the hashes the source carries (%s): its data changed without its size or modification time changing; copied as read, and the source's record left as it was", f.srcRec))
-	}
-	return false
-}
-
-// srcRecordJob is a record waiting to be written to a source file.
-type srcRecordJob struct {
-	path  string
-	size  int64
-	mtime time.Time
-	rec   *revfs.Record
-}
-
-// sourceRecord gives the source file the record the destination got, unless
-// it already has it, or its disk has a problem. With a spinning source the
-// writes wait for the end of the run, so the head never leaves the data for
-// the catalog mid-sweep.
-func (e *Engine) sourceRecord(f *file, r *revfs.Record) {
-	if f.srcRec != nil && f.srcRec.Equal(r) {
-		e.srcHad.Add(1)
-		return
-	}
-	j := srcRecordJob{path: f.src, size: f.size, mtime: f.mtime, rec: r}
-	if e.srcHDD {
-		e.mu.Lock()
-		e.srcLater = append(e.srcLater, j)
-		e.mu.Unlock()
-		return
-	}
-	e.writeSourceRecord(j)
-}
-
-func (e *Engine) writeSourceRecord(j srcRecordJob) {
-	if e.srcProblem.on.Load() {
-		e.srcHeld.Add(1)
-		return
-	}
-	// Only if the source is still the version that was copied.
-	fi, err := os.Lstat(j.path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() != j.size || !fi.ModTime().Equal(j.mtime) {
-		e.srcHeld.Add(1)
-		return
-	}
-	if err := revfs.Write(j.path, j.rec); err != nil {
-		// A read-only source, or one that refuses attributes: a skip, not an error.
-		if e.srcRefused.Add(1) == 1 && e.opt.Errors != nil {
-			e.opt.Errors.Note("source", j.path, fmt.Sprintf("the hash record couldn't be written to the source (%v); not an error: the copy has it. The summary counts the rest", err))
-		}
-		return
-	}
-	e.srcWritten.Add(1)
-}
-
-// writeSourceRecordsLater writes the records a spinning source waited for.
-func (e *Engine) writeSourceRecordsLater() {
-	e.mu.Lock()
-	jobs := e.srcLater
-	e.srcLater = nil
-	e.mu.Unlock()
-	for _, j := range jobs {
-		e.writeSourceRecord(j)
-	}
-}
-
-// finishRecord does a finished part's attributes before it's installed:
-// hashes, the source's attributes, the record, and the yellow tag (off,
-// unless the file has unreadable ranges filled with zeros, or its source was
-// yellow). It returns the record, or nil when the file gets none (holes).
-func (e *Engine) finishRecord(f *file, df *os.File, bad ranges) (*revfs.Record, error) {
+// finishAttrs does a finished part's attributes before it's installed: the
+// source's attributes, --verify, and the yellow tag (off, unless the file has
+// unreadable ranges filled with zeros, or its source was yellow).
+func (e *Engine) finishAttrs(f *file, df *os.File, bad ranges) error {
 	if err := e.copyXattrs(f, f.tmp); err != nil {
 		e.logErr("xattr", f.src, fmt.Errorf("extended attributes not all copied: %v", err))
 	}
 	if len(bad) > 0 {
 		e.tagAdd(f.tmp) // still not finished: zeros stand in for what couldn't be read
-		return nil, nil
+		return nil
 	}
-	rec, err := e.finishHash(f, df, e.opt.Verify)
-	if err != nil {
-		return nil, err
-	}
-	rec.Size = f.size
-	f.mismatch = !e.checkSource(f, rec)
-	e.signRecord(f, rec) // the destination's record certifies what was read, either way
-	if err := revfs.Write(f.tmp, rec); err != nil {
-		e.logErr("xattr", f.src, fmt.Errorf("the hash record couldn't be written: %v", err))
+	if err := e.verifyPart(f, df); err != nil {
+		return err
 	}
 	e.tagRemove(f.tmp, e.srcYellow(f))
-	return rec, nil
+	return nil
 }
 
-// afterInstall gives the source its record and counts the file finished in
-// its directory.
-func (e *Engine) afterInstall(f *file, rec *revfs.Record, whole bool) {
-	if rec != nil && !f.mismatch {
-		e.sourceRecord(f, rec)
-	}
+// afterInstall counts an installed file finished in its directory, when it's
+// whole (not installed with zeros by --rescue).
+func (e *Engine) afterInstall(f *file, whole bool) {
 	if whole {
 		e.pendingDown(f.dir)
 	}
@@ -571,21 +429,6 @@ func (e *Engine) writeFailed(f *file, err error) {
 	if diskError(err) {
 		e.dstTrouble(fmt.Sprintf("a write failed: %v", err))
 	}
-}
-
-// srcRes is how finely the file system of source root i keeps times.
-func (e *Engine) srcRes(i int) time.Duration {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.srcResBy == nil {
-		e.srcResBy = map[int]time.Duration{}
-	}
-	r, ok := e.srcResBy[i]
-	if !ok {
-		r = revfs.Resolution(e.plan.Roots[i].Src)
-		e.srcResBy[i] = r
-	}
-	return r
 }
 
 // walkSort is the walk's order: the layout's, for a destination that takes

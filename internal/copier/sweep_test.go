@@ -185,9 +185,8 @@ func TestSweepReadsInDiskOrder(t *testing.T) {
 	if travel*5 > inS || travel > 12<<30 {
 		t.Errorf("travel %d: not about one crossing of the 8 GiB disk, against S order's %d", travel, inS)
 	}
-	checkRecord(t, filepath.Join(dst, "big/one.bin"), nil)
-	// A spinning source's records wait for the end of the run, then go on.
-	checkRecord(t, filepath.Join(src, "big/one.bin"), nil)
+	noRecord(t, filepath.Join(dst, "big/one.bin"))
+	noRecord(t, filepath.Join(src, "big/one.bin"))
 }
 
 // weakAt puts a weak stretch inside the file named show, at its byte off.
@@ -223,8 +222,8 @@ func TestSkipAheadAndPhases(t *testing.T) {
 	if s.BadRanges != 1 || s.BadBytes != 3*4096 || s.FilesFailed != 1 || s.FilesDone != int64(len(files)-1) {
 		t.Fatalf("bad %d ranges of %d bytes, failed %d, done %d", s.BadRanges, s.BadBytes, s.FilesFailed, s.FilesDone)
 	}
-	if s.SrcProblem == "" || s.SrcRecords != 0 {
-		t.Fatalf("a source that stalled must be in the problem state, with no records written (%d)", s.SrcRecords)
+	if s.SrcProblem == "" {
+		t.Fatal("a source that stalled must be in the problem state")
 	}
 	if sum(t, filepath.Join(src, "d1/f05.bin")) != sum(t, filepath.Join(dst, "d1/f05.bin")) {
 		t.Fatal("the file with the flaky spot wasn't copied whole")

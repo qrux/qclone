@@ -13,6 +13,7 @@ import (
 
 	"qclone/internal/copier"
 	"qclone/internal/devstat"
+	"qclone/internal/errlog"
 	"qclone/internal/plan"
 	"qclone/internal/sim"
 	"qclone/internal/tuner"
@@ -136,7 +137,7 @@ func TestFramesDuringSimulatedCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	errs := copier.NewErrorLog(filepath.Join(base, "e.txt"), nil, time.Now())
+	errs := errlog.New(filepath.Join(base, "e.txt"), nil, time.Now())
 	eng := copier.New(p, copier.Options{Readers: 4, Tuner: tuner.DefaultConfig(), SlowLane: 4, Chunk: 1 << 20, ModifyWindow: time.Second, Retries: 3, Errors: errs, Sim: sim.NewDevice(sim.Degraded())})
 	hist := NewHistory(eng.Snapshot().Start)
 	done := make(chan struct{})
@@ -592,15 +593,15 @@ func TestRateColumnStaysPut(t *testing.T) {
 }
 
 // v6's lines: the phase of a spinning source in place of the readers, the
-// buffer, signing, a red mismatch line, and a problem; at every width.
+// buffer, and a problem; at every width. No signing or mismatch line: those
+// went with the hash records (qclone-v7.3 section 6).
 func TestV6LinesShown(t *testing.T) {
 	now := time.Now()
 	s := fakeSnapshot(now)
 	s.Phase, s.SkippedRanges, s.SkippedBytes, s.SkipSize, s.Sweeps = "sweep", 41, 2_300_000_000, 64<<20, 2
 	s.Ordered, s.Layout, s.BufferHeld, s.BufferRAM, s.ScratchHeld, s.ScratchCap, s.Batches = true, "finder", 9_800_000_000, 17_100_000_000, 0, 931_000_000_000, 12
 	s.Units, s.UnitsIn, s.UnitNow = 40, 7, "Photos/2019/"
-	s.Signing, s.Signed, s.SignTime, s.SigReused = true, 1400, 10*time.Second, 3
-	s.Mismatches, s.MismatchFile = 3, "20261014-100240-qclone-mismatch.txt"
+	s.Verified = 1400
 	s.SrcProblem = "a read took over 500ms: skipping ahead"
 	h := NewHistory(s.Start)
 	f := Frame{W: 140, H: 50, Sources: []string{"/Volumes/Old"}, Dst: "/Volumes/New"}
@@ -610,13 +611,14 @@ func TestV6LinesShown(t *testing.T) {
 	for _, want := range []string{
 		"PHASE  sweep   41 ranges skipped, 2.30 GB   skip 67.1 MB   sweep 2",
 		"BUFFER RAM 9.80 GB of 17.1 GB   scratch 0 B of 931 GB   unit 7 of 40: Photos/2019/   finder layout, 12 batches",
-		"SIGN   Secure Enclave  1,400 signed, 140 a second, 3 reused from the source",
-		"MISMATCH 3 source files don't match their hashes: see 20261014-100240-qclone-mismatch.txt",
 		"PROBLEM source: a read took over 500ms: skipping ahead; nothing is written to it",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("frame lacks %q:\n%s", want, joined)
 		}
+	}
+	if strings.Contains(joined, "SIGN") || strings.Contains(joined, "MISMATCH") {
+		t.Error("a signing or mismatch line is still drawn")
 	}
 	if strings.Contains(joined, "FLYING") || strings.Contains(joined, "READS") {
 		t.Error("v5's lanes shown for a spinning source")
@@ -625,10 +627,13 @@ func TestV6LinesShown(t *testing.T) {
 		checkFrame(t, Render(Frame{W: w, H: 40, Sources: f.Sources, Dst: f.Dst}, s, h), w, 40, fmt.Sprintf("v6 at width %d", w))
 	}
 	sum := strings.Join(Summary(s), "\n")
-	for _, want := range []string{"spinning source: 2 sweeps, 41 ranges skipped", "written in the finder layout", "3 source files don't match their own hashes", "signed in the Secure Enclave"} {
+	for _, want := range []string{"spinning source: 2 sweeps, 41 ranges skipped", "written in the finder layout", "1,400 files read back from the destination and checked (--verify)"} {
 		if !strings.Contains(sum, want) {
 			t.Errorf("summary lacks %q:\n%s", want, sum)
 		}
+	}
+	if strings.Contains(sum, "hash") || strings.Contains(sum, "sign") {
+		t.Errorf("summary still mentions hashes or signing:\n%s", sum)
 	}
 	if st := StatusLine(s); !strings.Contains(st, "phase sweep") || strings.Contains(st, "Photos") {
 		t.Errorf("status line: %q", st)

@@ -8,9 +8,10 @@
 # _logs must be the link into ~/jorp/qclone/logs (make -C ~/jorp proj-qclone).
 #
 # Nothing here prints private paths: the tests and the demo use generated
-# files, and qclone itself never prints a file name to stdout (names go to
-# the terminal's /dev/tty only). Tests build with -trimpath, so a panic's
-# stack trace names source files by module path, not by where the clone is.
+# files, and qclone never writes to stdout at all (but --help and --version):
+# everything it shows goes to the terminal's /dev/tty. Tests build with
+# -trimpath, so a panic's stack trace names source files by module path, not
+# by where the clone is.
 
 SHELL := /bin/bash
 ROOT  := $(patsubst %/,%,$(dir $(abspath $(firstword $(MAKEFILE_LIST)))))
@@ -26,21 +27,19 @@ DEMO   := build/demo
 # The version is the latest tag (v0.1.0 -> 0.1.0), or the commit when there is none.
 BUILD_VERSION := $(shell git -C $(ROOT) describe --tags --always --dirty 2>/dev/null | sed 's/^v//')
 GOBUILD = go build -trimpath -ldflags "-s -w -X main.version=$(or $(BUILD_VERSION),dev)"
-# qclone-sign, the Swift helper that signs with the Secure Enclave (CryptoKit has no C
-# interface, and the keychain route needs entitlements a command-line tool can't have).
-# Built from a relative path, so no source path in it names this machine.
-SIGNBUILD = swiftc -O -o build/qclone-sign cmd/qclone-sign/main.swift
-BUILDALL  = $(GOBUILD) -o build/qclone ./cmd/qclone && $(GOBUILD) -o build/mkdemo ./cmd/mkdemo && $(SIGNBUILD)
+BUILDALL  = $(GOBUILD) -o build/qclone ./cmd/qclone && $(GOBUILD) -o build/mkdemo ./cmd/mkdemo
+# script(1) gives qclone a pseudo-terminal and copies what it shows to its own stdout,
+# so a logged run still gets the numbers: qclone itself writes nothing to stdout.
+ONTTY = script -q /dev/null
 .DEFAULT_GOAL := help
-.PHONY: help build test demo demo-fixed demo-rescue install license-probe release brew-check tuner-diag sign-bench survey mtime-probe demo-spinning linux-check
+.PHONY: help build test demo demo-fixed demo-rescue install license-probe release brew-check tuner-diag survey scan mask-study cdc-vectors demo-spinning linux-check
 
 help:
 	@grep -E '^## ' $(firstword $(MAKEFILE_LIST)) | sed 's/^## /  /'
 
-## build: build build/qclone, build/qclone-sign (its Secure Enclave signer) and the demo-data
-##   generator
+## build: build build/qclone and the demo-data generator
 build:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && echo built build/qclone and build/qclone-sign'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && echo built build/qclone and build/mkdemo'
 
 ## test: go vet, then every test with the race detector (includes copies against a simulated
 ##   degraded SSD; about 40 seconds)
@@ -49,56 +48,48 @@ test:
 
 ## demo: copy about 1 GB of generated files with --simulate degraded, so you can watch the
 ##   display, the stuck reads and the tuner at work on a pretend failing SSD (about a
-##   minute). The display draws on the terminal; the log gets a status line every 10 s.
+##   minute). The display draws on the terminal; the log gets nothing but the outcome.
 demo:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst && build/qclone --simulate degraded --no-sign --errors $(DEMO)/errors.txt $(DEMO)/src/ $(DEMO)/dst'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst && build/qclone --simulate degraded --errors $(DEMO)/errors.txt $(DEMO)/src/ $(DEMO)/dst'
 
 ## demo-spinning: the demo tree from a simulated spinning disk with weak spots, onto a
 ##   destination treated as spinning (finder layout), so you can watch the sweep skip past
 ##   weak spots, then the gentle return and the grind, and the buffer feeding the writer.
 ##   Ends with status 1: a few weak spots never read, and those files stay unfinished.
 demo-spinning:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst-spinning && { build/qclone --simulate weak --medium-dst hdd --no-sign --errors $(DEMO)/errors-spinning.txt $(DEMO)/src/ $(DEMO)/dst-spinning || test $$? -eq 1; }'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst-spinning && { build/qclone --simulate weak --medium-dst hdd --errors $(DEMO)/errors-spinning.txt $(DEMO)/src/ $(DEMO)/dst-spinning || test $$? -eq 1; }'
 
 ## demo-fixed: the same copy the way rclone copies, to compare: 4 files at once, one 1M read
 ##   each, in order, no lanes, never tuned
 demo-fixed:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst && build/qclone --simulate degraded --no-sign --fixed --no-lanes --readers 4 --chunk 1M --order dfs --errors $(DEMO)/errors.txt $(DEMO)/src/ $(DEMO)/dst'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst && build/qclone --simulate degraded --fixed --no-lanes --readers 4 --chunk 1M --order dfs --errors $(DEMO)/errors.txt $(DEMO)/src/ $(DEMO)/dst'
 
 ## demo-rescue: the copy from a simulated failing SSD that has some unreadable sectors: once
 ##   plain (unreadable spots mapped to 4 KiB, those files kept unfinished), then again with
 ##   --rescue (only the spots are read again; the files are installed with zeros there). Both
 ##   runs end with status 1, as any run with unreadable spots does; that is expected here.
 demo-rescue:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst-rescue && { build/qclone --simulate failing --no-sign --errors $(DEMO)/errors-1.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; } && { build/qclone --simulate failing --no-sign --rescue --errors $(DEMO)/errors-2.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; }'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst-rescue && { build/qclone --simulate failing --errors $(DEMO)/errors-1.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; } && { build/qclone --simulate failing --rescue --errors $(DEMO)/errors-2.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; }'
 
-## install: build, then copy qclone and qclone-sign to ~/bin
+## install: build, then copy qclone to ~/bin
 install:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && install -m 755 build/qclone build/qclone-sign ~/bin/ && echo installed ~/bin/qclone and ~/bin/qclone-sign'
+	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && install -m 755 build/qclone ~/bin/ && echo installed ~/bin/qclone'
 
 ## survey VOL=folder [LAYOUT=finder|unix]: how the files under a folder sit on their disk
 ##   (spec v6.2 5.2, a measurement): extents per file, the gaps between extents in disk
 ##   order, and how far the copy's order is from disk order. Read-only: metadata only, no
-##   file data, nothing written. Numbers only; logged by cleanlog, which redacts the
-##   folder's path in the recorded command line.
+##   file data, nothing written. Numbers only, on the terminal and in the log (qclone runs
+##   under script(1), since it writes nothing to stdout); logged by cleanlog, which
+##   redacts the folder's path.
 survey:
 	@test -n "$(VOL)" || { echo "usage: make survey VOL=/path/to/folder [LAYOUT=finder|unix]"; exit 2; }
-	@cd $(ROOT) && $(GOBUILD) -o build/qclone ./cmd/qclone && cleanlog -n $@ -- build/qclone --survey $(if $(LAYOUT),--layout $(LAYOUT)) "$(VOL)"
+	@cd $(ROOT) && $(GOBUILD) -o build/qclone ./cmd/qclone && cleanlog -n $@ -- $(ONTTY) build/qclone --survey $(if $(LAYOUT),--layout $(LAYOUT)) "$(VOL)"
 
-## mtime-probe DIR=folder: does the file system holding a folder keep nanosecond times, drop
-##   the fraction, or round it (spec v6.2 5.11.1 item 35: run it on an HFS+ disk)? Makes
-##   one hidden file there, sets its time five ways, reads each back, removes it. Logged
-##   by cleanlog (the folder's path is redacted).
-mtime-probe:
-	@test -n "$(DIR)" || { echo "usage: make mtime-probe DIR=/path/to/folder/on/the/disk"; exit 2; }
-	@cd $(ROOT) && $(GOBUILD) -o build/qclone ./cmd/qclone && cleanlog -n $@ -- build/qclone --mtime-probe "$(DIR)"
-
-## sign-bench: how fast the Secure Enclave signs (spec v6.2 5.11.7, a measurement): asks for
-##   Touch ID once (the first run also makes the key, once ever, in ~/Library/Application
-##   Support/qclone), then makes 500 signatures through the same helper a copy uses and
-##   checks each; prints the rate and the spread. No file names or paths.
-sign-bench:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(BUILDALL) && build/qclone --sign-bench 500'
+## cdc-vectors: compile the C reference of the pinned FastCDC (spec v7.3 5.8) and diff its
+##   cuts of the test vectors against the Go package's; also RevFS's chunker, once it
+##   implements FastCDC (REVFS=, default ~/jorp/revfs/repos/revfs; read-only there)
+cdc-vectors:
+	@cd $(ROOT) && $(LOGGED) internal/cdc/testdata/cdc-vectors.sh
 
 ## linux-check: vet and compile qclone and every test for Linux (amd64 and arm64); it
 ##   doesn't run them (that needs a Linux machine)

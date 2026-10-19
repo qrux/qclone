@@ -43,11 +43,11 @@ import (
 	"time"
 
 	"qclone/internal/devstat"
+	"qclone/internal/errlog"
 	"qclone/internal/extent"
+	"qclone/internal/nocache"
 	"qclone/internal/plan"
 	"qclone/internal/rate"
-	"qclone/internal/revfs"
-	"qclone/internal/sign"
 	"qclone/internal/sim"
 	"qclone/internal/tuner"
 )
@@ -67,16 +67,14 @@ type Options struct {
 	Cached       bool          // read and write through the OS cache
 	ModifyWindow time.Duration // mtimes this close count as equal
 	Retries      int           // read attempts per chunk
-	Errors       *ErrorLog
+	Errors       *errlog.Log
 	Sim          sim.Drive   // pretend the source is this drive
 	Rescue       bool        // install files with unreadable ranges, zeros there
 	Order        plan.Order  // the order files are copied in, to a solid-state destination
 	Layout       plan.Layout // the order files land in, on a spinning destination
 
-	Signer     sign.Signer   // signs each record (nil: records are unsigned)
-	Mismatches *ErrorLog     // where source files that don't match their own records are listed
-	Verify     bool          // read each file back from the destination and hash that (--verify)
-	StallLine  time.Duration // a read this slow puts its disk in the problem state (0: 500 ms)
+	Verify    bool          // read each file back from the destination and compare (--verify)
+	StallLine time.Duration // a read this slow puts its disk in the problem state (0: 500 ms)
 
 	SrcMedium, DstMedium string // "ssd" or "hdd" to override what the disk says (--medium-src, --medium-dst)
 	Buffer               int64  // RAM for the reorder buffer (0: the smaller of free and half of available)
@@ -176,16 +174,9 @@ type Snapshot struct {
 	Rescue                                           bool
 	Done, Canceled                                   bool
 
-	// v6: records and the problem state.
-	Signed, SigReused, SignFailed           int64         // signatures made, reused from the source, failed
-	SignTime                                time.Duration // the enclave's time for the signatures made
-	Signing                                 bool          // a key signs the records
-	Mismatches                              int64         // source files that don't match their own records
-	MismatchFile                            string
-	HashDiffers                             int64  // files copied though size and time matched, because the hashes didn't
-	ReadBack, Verified                      int64  // files hashed by reading the part back, and read back for --verify
-	SrcRecords, SrcHad, SrcHeld, SrcRefused int64  // source records written, already there, held back, refused
-	SrcProblem, DstProblem                  string // why each disk is in the problem state ("" when it isn't)
+	// v6: --verify and the problem state.
+	Verified               int64  // files read back and checked (--verify)
+	SrcProblem, DstProblem string // why each disk is in the problem state ("" when it isn't)
 
 	// v6: profiles and the ordered writer.
 	SrcProfile, DstProfile       string // "ssd" or "hdd"
@@ -241,18 +232,14 @@ type file struct {
 	failed   atomic.Bool
 	canceled atomic.Bool
 
-	// Records (records.go).
-	srcRec   *revfs.Record // the source's own record, when it describes the file as it is
-	hash     *fileHash
-	dir      *dirState // its destination directory
-	mismatch bool      // what was read doesn't match srcRec
-	attrs    *srcAttrs // its source's attributes, read in the walk (a spinning source)
+	// Attributes (records.go).
+	hash  *fileHash // --verify's, from the stream
+	dir   *dirState // its destination directory
+	attrs *srcAttrs // its source's attributes, read in the walk (a spinning source)
 
 	// The ordered writer's (ordered.go).
-	rec        *revfs.Record // hashed, waiting for its batch
-	signed     chan struct{} // closed once rec is signed (or signing failed)
-	partTagged bool          // its part wears the yellow tag
-	mapped     bool          // a .map was saved for it this run
+	partTagged bool // its part wears the yellow tag
+	mapped     bool // a .map was saved for it this run
 
 	// A spinning source's (sweep.go).
 	extents []extent.Extent // where it sits on the source disk
@@ -402,30 +389,25 @@ type Engine struct {
 	devs    []*devWatch
 	srcDev  *devWatch // the one source disk, when there is exactly one
 
-	// Records and the problem state (records.go).
-	stallLine                               time.Duration
-	srcProblem, dstProblem                  problem
-	stopRun                                 context.CancelFunc // stops the run (a destination with a problem)
-	dstRes                                  time.Duration      // how finely the destination keeps times
-	srcHDD                                  bool               // the source is a spinning disk: its records wait for the end
-	held                                    atomic.Int64       // out-of-order chunk bytes held for hashing
-	readBack, verified                      atomic.Int64
-	signed, sigReused, signFailed, signTime atomic.Int64
-	mismatches, hashDiffers                 atomic.Int64
-	srcWritten, srcHad, srcHeld, srcRefused atomic.Int64
-	srcLater                                []srcRecordJob // records for a spinning source, written at the end (e.mu)
-	dirMu                                   sync.Mutex
-	dirByDst                                map[string]*dirState
-	walkOver                                bool // e.dirMu
-	ordered                                 *orderedWriter
-	sw                                      *sweeper    // a spinning source's state
-	direct                                  atomic.Bool // write straight into parts, even with the ordered writer (it has finished)
-	dstHDD                                  bool
-	srcHow, dstHow                          string
-	startErr                                error                 // why Run can't start (the scratch disk)
-	srcResBy                                map[int]time.Duration // e.mu
+	// Attributes and the problem state (records.go).
+	stallLine              time.Duration
+	srcProblem, dstProblem problem
+	stopRun                context.CancelFunc // stops the run (a destination with a problem)
+	srcHDD                 bool               // the source is a spinning disk
+	held                   atomic.Int64       // out-of-order chunk bytes held for --verify's hash
+	verified               atomic.Int64
+	dirMu                  sync.Mutex
+	dirByDst               map[string]*dirState
+	walkOver               bool // e.dirMu
+	ordered                *orderedWriter
+	sw                     *sweeper    // a spinning source's state
+	direct                 atomic.Bool // write straight into parts, even with the ordered writer (it has finished)
+	dstHDD                 bool
+	srcHow, dstHow         string
+	startErr               error // why Run can't start (the scratch disk)
 
-	readFault func(show string, off int64, n int) error // tests only
+	readFault    func(show string, off int64, n int) error // tests only
+	beforeVerify func(show string, part *os.File)           // tests only: runs before a part is read back for --verify
 }
 
 // New prepares a run.
@@ -461,7 +443,6 @@ func New(p *plan.Plan, opt Options) *Engine {
 		quit:       make(chan struct{}),
 		stallLine:  opt.StallLine,
 		dirByDst:   map[string]*dirState{},
-		dstRes:     revfs.Resolution(existingAncestor(p.Dst)),
 	}
 	if e.stuckAfter <= 0 {
 		e.stuckAfter = defaultStuckAfter
@@ -730,7 +711,6 @@ func (e *Engine) Run(ctx context.Context) error {
 	} else {
 		e.fixDirs()
 	}
-	e.writeSourceRecordsLater() // records of files that were installed, even on a stop
 	e.pollDevices(time.Now(), true)
 	e.done.Store(true)
 	return nil
@@ -772,8 +752,9 @@ func (e *Engine) scan(ctx context.Context) {
 			}
 			size := en.Info.Size()
 			f := &file{show: en.Show, src: en.Src, dst: en.Dst, size: size, mode: m, mtime: en.Info.ModTime()}
-			f.srcRec = e.readSourceRecord(en.Src, size, f.mtime, e.srcRes(en.Root))
-			if fi, err := os.Lstat(en.Dst); err == nil && fi.Mode().IsRegular() && fi.Size() == size && near(fi.ModTime(), en.Info.ModTime(), e.opt.ModifyWindow) && e.unchangedByHash(f, en.Dst, fi) {
+			// Size and modification time decide, as in v5, whatever
+			// attributes either side carries.
+			if fi, err := os.Lstat(en.Dst); err == nil && fi.Mode().IsRegular() && fi.Size() == size && near(fi.ModTime(), en.Info.ModTime(), e.opt.ModifyWindow) {
 				// Unchanged, unless an earlier --rescue installed it with zeros.
 				if f.patch = e.loadMarker(f); f.patch == nil {
 					e.filesSkipped.Add(1)
@@ -983,9 +964,7 @@ func (e *Engine) startFile(f *file) []*region {
 	f.meter = rate.New(f.started)
 	f.refs.Store(1) // the dispatcher's own reference, until its last region is handed out
 	e.prepare(f)
-	if err := e.startHash(f); err != nil {
-		f.fail("hash", err)
-	}
+	e.startHash(f)
 	todo := ranges{{0, f.size}}
 	if f.resuming {
 		f.rangeMu.Lock()
@@ -1664,7 +1643,7 @@ func (e *Engine) open(f *file) error {
 			return
 		}
 		if !e.opt.Cached {
-			noCache(sf)
+			nocache.Set(sf)
 		}
 		var df *os.File
 		if e.ordered == nil { // the ordered writer opens parts itself, in S order
@@ -1675,7 +1654,7 @@ func (e *Engine) open(f *file) error {
 			}
 			e.tagAdd(f.tmp)
 			if !e.opt.Cached {
-				noCache(df)
+				nocache.Set(df)
 			}
 		}
 		f.ioMu.Lock()
@@ -1855,8 +1834,8 @@ func (e *Engine) finish(f *file) {
 		if !f.failed.Load() && (!f.canceled.Load() || f.resuming) {
 			e.ensureOpen(f, true) // the sweep may have closed it, or never needed to open it
 		}
-		// Installed beside the sweep, a few at a time, so a signature or a
-		// read-back never holds up one of its three readers.
+		// Installed beside the sweep, a few at a time, so a read-back
+		// (--verify) never holds up one of its three readers.
 		e.forget(f) // nothing closes it now
 		e.sw.settleSlots <- struct{}{}
 		e.sw.settling.Add(1)
@@ -1897,7 +1876,6 @@ func (e *Engine) settle(f *file) {
 	// it found: it can only have fewer holes than the one it replaces.
 	rescue := len(bad) > 0 && (e.opt.Rescue || f.patch != nil)
 	kept := false
-	var rec *revfs.Record
 	deferred := !failed && !canceled && skipped
 	switch {
 	case !failed && canceled && f.df == nil && f.resuming:
@@ -1910,8 +1888,7 @@ func (e *Engine) settle(f *file) {
 	case canceled || (len(bad) > 0 && !rescue):
 		kept = e.keepPart(f)
 	default:
-		var err error
-		if rec, err = e.install(f, bad); err != nil {
+		if err := e.install(f, bad); err != nil {
 			f.fail("finish", err)
 			failed = true
 		}
@@ -1955,10 +1932,10 @@ func (e *Engine) settle(f *file) {
 		e.filesRescued.Add(1)
 		e.bytesDone.Add(bad.total()) // the file is finished, holes and all
 		e.bytesZeroed.Add(bad.total())
-		e.afterInstall(f, nil, false) // still yellow: zeros stand in for what couldn't be read
+		e.afterInstall(f, false) // still yellow: zeros stand in for what couldn't be read
 	default:
 		e.filesDone.Add(1)
-		e.afterInstall(f, rec, true)
+		e.afterInstall(f, true)
 	}
 }
 
@@ -1997,7 +1974,7 @@ func (e *Engine) keepPart(f *file) bool {
 // it into place. With unreadable ranges (--rescue), it zero-fills them and
 // leaves a .bad marker naming them, written before the rename so the file is
 // never in place without it.
-func (e *Engine) install(f *file, bad ranges) (*revfs.Record, error) {
+func (e *Engine) install(f *file, bad ranges) error {
 	marker := markerPath(e.tmpBase(f.dst))
 	err := zeroFill(f.df, bad)
 	if err == nil {
@@ -2011,11 +1988,10 @@ func (e *Engine) install(f *file, bad ranges) (*revfs.Record, error) {
 		// with missing data. Plain fsync, not F_FULLFSYNC: the cost stays small.
 		err = syscall.Fsync(int(f.df.Fd()))
 	}
-	var rec *revfs.Record
 	if err == nil {
 		// Attributes while the part is still writable: a read-only source
 		// file makes a read-only copy.
-		rec, err = e.finishRecord(f, f.df, bad)
+		err = e.finishAttrs(f, f.df, bad)
 	}
 	if err == nil {
 		err = f.df.Chmod(f.mode.Perm() | f.mode&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky))
@@ -2037,7 +2013,7 @@ func (e *Engine) install(f *file, bad ranges) (*revfs.Record, error) {
 		if f.base != "" {
 			os.Remove(mapPath(f.base))
 		}
-		return nil, err
+		return err
 	}
 	if len(bad) == 0 {
 		os.Remove(marker) // whole now
@@ -2045,7 +2021,7 @@ func (e *Engine) install(f *file, bad ranges) (*revfs.Record, error) {
 	if f.base != "" {
 		os.Remove(mapPath(f.base))
 	}
-	return rec, nil
+	return nil
 }
 
 // fixDirs gives directories their source modes and times, deepest first, once
@@ -2233,24 +2209,9 @@ func (e *Engine) Snapshot() Snapshot {
 		FilesRescued: e.filesRescued.Load(),
 		Rescue:       e.opt.Rescue,
 		Peak:         float64frombits(e.peak.Load()),
-		Signed:       e.signed.Load(),
-		SigReused:    e.sigReused.Load(),
-		SignFailed:   e.signFailed.Load(),
-		SignTime:     time.Duration(e.signTime.Load()),
-		Signing:      e.opt.Signer != nil,
-		Mismatches:   e.mismatches.Load(),
-		HashDiffers:  e.hashDiffers.Load(),
-		ReadBack:     e.readBack.Load(),
 		Verified:     e.verified.Load(),
-		SrcRecords:   e.srcWritten.Load(),
-		SrcHad:       e.srcHad.Load(),
-		SrcHeld:      e.srcHeld.Load(),
-		SrcRefused:   e.srcRefused.Load(),
 		SrcProblem:   e.srcProblem.reason(),
 		DstProblem:   e.dstProblem.reason(),
-	}
-	if e.opt.Mismatches != nil {
-		s.MismatchFile = e.opt.Mismatches.Path()
 	}
 	e.sweepSnapshot(&s)
 	s.SrcProfile, s.DstProfile = profileName(e.srcHDD), profileName(e.dstHDD)

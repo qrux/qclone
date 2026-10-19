@@ -3,8 +3,8 @@
 A local copy tool in the spirit of `rclone copy`, built first for a failing
 SSD (a drive whose old, never-rewritten data needs so much error correction
 that some regions read at 2 MB/s while freshly written ones still read at
-500 MB/s), and since v6 for spinning disks on either side, with signed hashes
-on every file it copies.
+500 MB/s), and since v6 for spinning disks on either side. Since v7.3 it also
+scans trees for duplicated data, read-only (`--scan`).
 
 ```
 qclone [flags] SRC [SRC...] DST
@@ -224,22 +224,18 @@ rotational bit on Linux; `--medium-src` and `--medium-dst` override it):
   error or retry counters moving, a stall, SMART pending sectors, `--rescue`)
   gets nothing more written to it for the rest of the run. A destination with
   a problem stops the copy.
-- **Hashes.** Every file copied gets a record in extended attributes under
-  `user.qrux.revfs.`: a random salt, `SHA-256(salt || data)`,
-  `BLAKE3(salt || data)`, the file's size and modification time, and an
-  ECDSA P-256 signature of the two hashes by a key that lives in the Secure
-  Enclave (one Touch ID per run; `--no-sign` for none). The hashes come from
-  the stream; `--verify` reads each file back past the cache and hashes that.
-  The source gets the same record, so a later copy compares records instead
-  of data, and a source whose data no longer matches its own record is listed
-  in `<timestamp>-qclone-mismatch.txt`. The signing key never leaves the
-  Mac's Secure Enclave; anyone with its public key can check a signature.
+- **No hash records.** v6.2 wrote hash records (`user.qrux.revfs.*`) on every
+  file it copied, and on its source; since v7.3 qclone writes none, reads
+  none, and copies none to a destination. `--remove-revfs-xattrs` removes the
+  ones already on disk (below). `--verify` reads each file back from the
+  destination past the cache and checks it against what was written; the
+  hashes it compares live in memory only.
 - **Finder's yellow tag** marks anything not finished: a folder until
   everything in it is done, and a file installed with zeros by `--rescue`.
   Any other tag is left alone.
-- **`--survey FOLDER`** reports, without copying or writing anything, how the
-  files sit on their disk: extents per file, the gaps between them, and how
-  far the layout's order is from disk order.
+- **`--survey FOLDER`** reports on the terminal, without copying or writing
+  anything, how the files sit on their disk: extents per file, the gaps
+  between them, and how far the layout's order is from disk order.
 
 ## The display
 
@@ -277,13 +273,13 @@ A full-screen ASCII display, redrawn four times a second:
   been skipped, and the next skip, in place of the readers' lines
 - with a spinning destination, the buffer (RAM, scratch, the subtree being
   read) and the layout
-- the signing key's count and rate; a red line counting source files that
-  don't match their own hashes; a line for a disk in the problem state
+- a line for a disk in the problem state
 - the error count, the error file, and the last error
 
-When stdout isn't a terminal (a pipe, a log), the display goes to `/dev/tty`,
-and stdout gets a status line of counts and rates every 10 seconds. File names
-and paths are never written to stdout, so a log of a run holds none.
+The display always goes to `/dev/tty`; nothing goes to stdout. With no
+terminal (a script, cron), nothing is shown, and the exit status and the error
+file say how the copy went. `--plain` puts a status line on the terminal every
+10 seconds instead of the full screen.
 
 ## Flags
 
@@ -312,14 +308,14 @@ and paths are never written to stdout, so a log of a run holds none.
     --medium-src ssd|hdd, --medium-dst ssd|hdd
                      override what a disk says it is
     --no-erc         don't cap a spinning source's error recovery
-    --verify         read each file back past the cache and hash that
-    --no-sign        salted hashes only: no signature, no Touch ID
+    --verify         read each file back past the cache and check it
     --survey         report how a folder's files sit on their disk; no copy
     --errors FILE    where errors go (default: <timestamp>-qclone-errors.txt here)
     --rescue         install files with unreadable spots, zeros there (listed in the
                      error file; a later run tries those spots again)
     --cached         read and write through the OS file cache
-    --plain          no full-screen display: a status line every 10 seconds
+    --plain          no full-screen display: a status line every 10 seconds,
+                     on the terminal
     --no-color       no colors (NO_COLOR is honored too)
     --simulate degraded|failing|bridged|spinning|weak
                      pretend the source is a degraded SSD (for a demo or a test);
@@ -339,23 +335,19 @@ at once.
 brew install qrux/tap/qclone
 ```
 
-Homebrew builds it from the release's source on your Mac: qclone with Go, and
-qclone-sign (the Secure Enclave signer) with the Command Line Tools' Swift
-compiler, which Homebrew already needs. Releases are published with `make release VERSION=x.y.z`; see
+Homebrew builds it from the release's source on your Mac, with Go. Releases are published with `make release VERSION=x.y.z`; see
 `packaging/homebrew/`.
 
 ## Building and trying it
 
 ```
-make build       # build/qclone and build/qclone-sign (the Secure Enclave signer, Swift)
+make build       # build/qclone and the demo-data generator
 make test        # vet and all tests, with the race detector
 make linux-check # vet and compile everything for Linux (amd64 and arm64)
 make demo        # ~1 GB copy on a simulated degraded SSD, to watch the tuner work
 make demo-spinning # the same tree from a simulated spinning disk with weak spots,
                  # onto a destination treated as spinning: the three phases
 make survey VOL=/path/to/folder   # extents, gaps, and S against disk order
-make sign-bench  # how fast the Secure Enclave signs (one Touch ID)
-make mtime-probe DIR=/path/on/a/disk   # does that file system drop or round a time's fraction
 make demo-fixed  # the same copy the way rclone does it: 4 files at once, one 1M read each
 make demo-rescue # a failing drive: a plain pass, then a --rescue pass
 make install     # copy qclone to ~/bin
@@ -378,7 +370,7 @@ and inside the drive the two are served apart.
 
 - Local to local only: no cloud remotes.
 - macOS first; Linux builds (disk counters from /sys/block, extents from
-  FIEMAP) but its tests haven't been run there yet. No signing on Linux.
+  FIEMAP) but its tests haven't been run there yet.
 - Copied since v6: extended attributes (and with them resource forks and
   Finder tags). Not copied: ACLs, file flags, ownership, hard links (each link
   becomes its own file), symlink times, and the attributes of symlinks.

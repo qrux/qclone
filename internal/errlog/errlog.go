@@ -1,17 +1,19 @@
-package copier
+// Package errlog is qclone's error file: one line per error with the
+// operation, the path and the reason, created only at the first error, so a
+// clean run leaves nothing behind. Errors never go to the terminal or stderr.
+package errlog
 
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
 
-// ErrorLog collects errors in a file instead of on stderr. The file is only
+// Log collects errors in a file instead of on stderr. The file is only
 // created when the first error arrives, so a clean run leaves nothing behind.
-type ErrorLog struct {
+type Log struct {
 	mu      sync.Mutex
 	path    string
 	header  string
@@ -20,42 +22,29 @@ type ErrorLog struct {
 	last    string
 	openErr error
 	closed  bool
+	open    func(path string) (*os.File, error) // creates the file; nil: copy mode's way
+	wrote   bool                                // the file was created
 }
 
-// DefaultErrorPath is <timestamp>-qclone-errors.txt in the current directory.
-func DefaultErrorPath(now time.Time) string {
+// DefaultPath is <timestamp>-qclone-errors.txt in the current directory.
+func DefaultPath(now time.Time) string {
 	return now.Format("20060102-150405") + "-qclone-errors.txt"
 }
 
-// NewErrorLog prepares (but does not create) the error file.
-func NewErrorLog(path string, args []string, started time.Time) *ErrorLog {
+// New prepares (but does not create) the error file.
+func New(path string, args []string, started time.Time) *Log {
 	return newLog("errors", path, args, started)
 }
 
-// MismatchPath is where source files that don't match their own hash
-// records are listed: beside the error file, named like it.
-func MismatchPath(errPath string, now time.Time) string {
-	dir, base := filepath.Split(errPath)
-	if strings.HasSuffix(base, "-qclone-errors.txt") {
-		return filepath.Join(dir, strings.TrimSuffix(base, "-qclone-errors.txt")+"-qclone-mismatch.txt")
-	}
-	return filepath.Join(dir, now.Format("20060102-150405")+"-qclone-mismatch.txt")
-}
-
-// NewMismatchLog prepares (but does not create) the mismatch file.
-func NewMismatchLog(path string, args []string, started time.Time) *ErrorLog {
-	return newLog("hash mismatches", path, args, started)
-}
-
-func newLog(what, path string, args []string, started time.Time) *ErrorLog {
-	return &ErrorLog{
+func newLog(what, path string, args []string, started time.Time) *Log {
+	return &Log{
 		path:   path,
 		header: fmt.Sprintf("# qclone %s\n# started %s\n# command: qclone %s\n", what, started.Format(time.RFC3339), strings.Join(args, " ")),
 	}
 }
 
 // Log records one error: what qclone was doing, on which path, and why.
-func (l *ErrorLog) Log(op, path string, err error) {
+func (l *Log) Log(op, path string, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.count++
@@ -65,16 +54,38 @@ func (l *ErrorLog) Log(op, path string, err error) {
 
 // Note records something worth knowing that isn't an error: it isn't
 // counted, and doesn't change the exit status.
-func (l *ErrorLog) Note(op, path, msg string) {
+func (l *Log) Note(op, path, msg string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.write(fmt.Sprintf("%s  %-6s %s: note: %s\n", time.Now().Format(time.RFC3339), op, path, msg))
 }
 
+// SetOpener makes the file, at the first error, with open instead of copy
+// mode's way (appending, mode 0644). The scan's opener checks the path again
+// and creates it exclusively, never through a symlink (spec qclone-v7.3
+// 5.4.5-6). Call it before anything is logged.
+func (l *Log) SetOpener(open func(path string) (*os.File, error)) {
+	l.mu.Lock()
+	l.open = open
+	l.mu.Unlock()
+}
+
+// Written: the file exists (an error or a note was logged and it opened).
+func (l *Log) Written() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.f != nil || (l.closed && l.wrote)
+}
+
 // write appends line, creating the file first; the caller holds l.mu.
-func (l *ErrorLog) write(line string) {
+func (l *Log) write(line string) {
 	if l.f == nil && l.openErr == nil && !l.closed {
-		l.f, l.openErr = os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+		if l.open != nil {
+			l.f, l.openErr = l.open(l.path)
+		} else {
+			l.f, l.openErr = os.OpenFile(l.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+		}
+		l.wrote = l.openErr == nil
 		if l.openErr == nil {
 			l.f.WriteString(l.header)
 		}
@@ -85,31 +96,31 @@ func (l *ErrorLog) write(line string) {
 }
 
 // Count is how many errors were logged.
-func (l *ErrorLog) Count() int64 {
+func (l *Log) Count() int64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.count
 }
 
 // Last is the most recent error, in one line.
-func (l *ErrorLog) Last() string {
+func (l *Log) Last() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.last
 }
 
 // Path is where errors go.
-func (l *ErrorLog) Path() string { return l.path }
+func (l *Log) Path() string { return l.path }
 
 // WriteErr is why the error file couldn't be written, if it couldn't.
-func (l *ErrorLog) WriteErr() error {
+func (l *Log) WriteErr() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.openErr
 }
 
 // Close finishes the file with the stop time.
-func (l *ErrorLog) Close() {
+func (l *Log) Close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.closed = true

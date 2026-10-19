@@ -11,5 +11,7 @@ func Default() int64 {
 	if err != nil {
 		return 0
 	}
-	return min(free, avail/2)
+	return pick(free, avail)
 }
+
+func pick(free, avail int64) int64 { return min(free, avail/2) }

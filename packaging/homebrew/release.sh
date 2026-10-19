@@ -13,7 +13,7 @@
 #    GitHub is used as it is (this republishes its formula).
 # 2. GitHub's tarball for the tag is downloaded and its SHA-256 taken, and it
 #    is built the way the formula builds it: `qclone --version` must print
-#    "qclone VERSION", and qclone-sign (Swift) must build and print its usage.
+#    "qclone VERSION" (to stdout, one of the two things qclone prints there).
 # 3. The tap is cloned (or refreshed) into build/homebrew-tap; Formula/qclone.rb
 #    is written from qclone.rb.in, committed with this repo's git identity, and
 #    pushed.
@@ -76,11 +76,8 @@ tar -xzf "$work/src.tar.gz" -C "$work/src" --strip-components 1
 (cd "$work/src" && go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o ../qclone ./cmd/qclone)
 got="$("$work/qclone" --version)"
 [ "$got" = "qclone $VERSION" ] || die "the tarball builds a qclone that says '$got'"
-(cd "$work/src" && swiftc -O -module-cache-path ../swift-module-cache -o ../qclone-sign cmd/qclone-sign/main.swift)
-sign_says="$("$work/qclone-sign" 2>&1 || true)"
-[[ "$sign_says" == *"usage: qclone-sign"* ]] || die "the tarball builds a qclone-sign that says '$sign_says'"
 say "tarball $url"
-say "sha256 $sha; builds qclone and qclone-sign; qclone says '$got'"
+say "sha256 $sha; builds qclone, which says '$got'"
 
 # --- 3. the tap
 tap=build/homebrew-tap

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"qclone/internal/plan"
-	"qclone/internal/sign"
 )
 
 type writeLog struct {
@@ -89,8 +88,6 @@ func TestOrderedWriterKeepsLayoutOrder(t *testing.T) {
 		o := opts(filepath.Join(base, "e.txt"))
 		o.Layout = layout
 		o.Chunk = 64 << 10
-		signer, _ := sign.Software()
-		o.Signer = signer
 		e, l := runOrdered(t, []string{src + "/", dst}, o, nil)
 		s := e.Snapshot()
 		if s.Errors != 0 || s.FilesDone != 7 {
@@ -112,8 +109,8 @@ func TestOrderedWriterKeepsLayoutOrder(t *testing.T) {
 			t.Errorf("%v: %d writes before the skeleton was done", layout, l.walking)
 		}
 		for _, p := range []string{"B/z.bin", "a.txt", "empty"} {
-			checkRecord(t, filepath.Join(dst, p), signer)
-			checkRecord(t, filepath.Join(src, p), signer)
+			noRecord(t, filepath.Join(dst, p))
+			noRecord(t, filepath.Join(src, p))
 		}
 		if s.Batches < 1 {
 			t.Errorf("%v: %d batches", layout, s.Batches)

@@ -48,6 +48,7 @@ import (
 	"time"
 
 	"qclone/internal/extent"
+	"qclone/internal/nocache"
 	"qclone/internal/rate"
 	"qclone/internal/sim"
 )
@@ -313,9 +314,7 @@ func (e *Engine) sweepPlan(ctx context.Context) []*file {
 		f.started = time.Now()
 		f.meter = rate.New(f.started)
 		e.prepare(f)
-		if err := e.startHash(f); err != nil {
-			f.fail("hash", err)
-		}
+		e.startHash(f)
 		e.mu.Lock()
 		e.active[f] = struct{}{}
 		e.mu.Unlock()
@@ -631,7 +630,7 @@ func (e *Engine) ensureOpen(f *file, part bool) error {
 	var err error
 	if f.sf == nil {
 		if f.sf, err = os.Open(f.src); err == nil && !e.opt.Cached {
-			noCache(f.sf)
+			nocache.Set(f.sf)
 		}
 	}
 	if err == nil && f.df == nil && (part || e.ordered == nil || e.direct.Load()) {
@@ -643,7 +642,7 @@ func (e *Engine) ensureOpen(f *file, part bool) error {
 			}
 			f.resuming = true // made now: later opens reopen it
 			if !e.opt.Cached {
-				noCache(df)
+				nocache.Set(df)
 			}
 			f.df = df
 		}

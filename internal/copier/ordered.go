@@ -31,7 +31,7 @@ import (
 	"time"
 
 	"qclone/internal/extent"
-	"qclone/internal/revfs"
+	"qclone/internal/nocache"
 	"qclone/internal/tag"
 )
 
@@ -447,7 +447,7 @@ func (w *orderedWriter) openPart(f *file) error {
 		return err
 	}
 	if !w.e.opt.Cached {
-		noCache(df)
+		nocache.Set(df)
 	}
 	if fi, err := df.Stat(); err == nil {
 		preallocate(df, f.size-fi.Size())
@@ -492,9 +492,7 @@ func (w *orderedWriter) write(f *file, off int64, ref chunkRef) {
 	w.bBytes += int64(len(b))
 }
 
-// complete: every byte of f is written. Its hashes are finished (from the
-// stream, or by reading back what an earlier run wrote), its signature is
-// asked for, and it joins the batch.
+// complete: every byte of f is written, and it joins the batch.
 func (w *orderedWriter) complete(f *file) {
 	e := w.e
 	if f.df == nil { // nothing to write: an empty file, or all from an earlier run
@@ -511,21 +509,7 @@ func (w *orderedWriter) complete(f *file) {
 			return
 		}
 	}
-	rec, err := e.finishHash(f, f.df, false)
-	if err != nil {
-		f.fail("hash", err)
-		w.settle(f)
-		return
-	}
-	rec.Size = f.size
 	w.dropOpen(f) // finished writing: from here it's the batch's
-	f.mismatch = !e.checkSource(f, rec)
-	f.rec = rec
-	f.signed = make(chan struct{})
-	go func() {
-		e.signRecord(f, rec)
-		close(f.signed)
-	}()
 	w.batch = append(w.batch, f)
 	w.bFiles++
 }
@@ -600,7 +584,7 @@ func (w *orderedWriter) endBatch() {
 		install = w.verify
 		w.verify = w.batch
 		for _, f := range install {
-			if err := verifyPart(f); err != nil {
+			if err := e.verifyPart(f, f.df); err != nil {
 				f.fail("verify", err)
 			}
 		}
@@ -644,20 +628,6 @@ func (w *orderedWriter) landed(fs []*file) {
 	}
 }
 
-// verifyPart reads f's part back past the cache, hashes it with the
-// record's salt, and checks it against what was hashed from the stream; the
-// record is then the read-back's (it's the same).
-func verifyPart(f *file) error {
-	h := revfs.NewHasher(f.rec.Salt)
-	if err := hashFrom(h, f.df, 0, f.size); err != nil {
-		return err
-	}
-	if !h.Record(f.mtime).SameHash(f.rec) {
-		return errVerify
-	}
-	return nil
-}
-
 // install puts a flushed batch in place: all the renames, then all the
 // attributes, modes and times.
 func (w *orderedWriter) install(fs []*file) {
@@ -690,12 +660,8 @@ func (w *orderedWriter) install(fs []*file) {
 			w.counts(f, false)
 			continue
 		}
-		<-f.signed
 		if err := e.copyXattrs(f, f.dst); err != nil {
 			e.logErr("xattr", f.src, fmt.Errorf("extended attributes not all copied: %v", err))
-		}
-		if err := revfs.Write(f.dst, f.rec); err != nil {
-			e.logErr("xattr", f.src, fmt.Errorf("the hash record couldn't be written: %v", err))
 		}
 		if f.partTagged {
 			tag.Remove(f.dst, e.srcYellow(f))
@@ -737,7 +703,7 @@ func (w *orderedWriter) counts(f *file, ok bool) {
 		return
 	}
 	e.filesDone.Add(1)
-	e.afterInstall(f, f.rec, true)
+	e.afterInstall(f, true)
 }
 
 // stopAll settles whatever is left when the writer stops: the run was

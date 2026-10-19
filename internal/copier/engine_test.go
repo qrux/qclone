@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"qclone/internal/errlog"
 	"qclone/internal/plan"
 	"qclone/internal/sim"
 	"qclone/internal/tuner"
@@ -60,7 +61,7 @@ func opts(errPath string) Options {
 		Chunk:        256 << 10,
 		ModifyWindow: time.Second,
 		Retries:      3,
-		Errors:       NewErrorLog(errPath, []string{"test"}, time.Now()),
+		Errors:       errlog.New(errPath, []string{"test"}, time.Now()),
 	}
 }
 

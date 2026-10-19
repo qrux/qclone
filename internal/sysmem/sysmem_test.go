@@ -10,7 +10,12 @@ func TestDefault(t *testing.T) {
 	if free <= 0 || avail < free {
 		t.Fatalf("free %d, available %d", free, avail)
 	}
-	if d := Default(); d <= 0 || d > free || d > avail/2 {
+	// One reading: free memory moves between two calls, so Default's own
+	// reading can't be held against this one.
+	if d := pick(free, avail); d <= 0 || d > free || d > avail/2 {
 		t.Fatalf("default %d (free %d, available %d)", d, free, avail)
+	}
+	if Default() <= 0 {
+		t.Fatal("Default() read nothing")
 	}
 }

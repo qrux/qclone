@@ -39,6 +39,46 @@ type Root struct {
 	Label    string // prefix for display paths: the source's name, or "" for contents
 }
 
+// The kinds of refusal Resolve returns, inside an *Error, so the caller can
+// give each its exit status (spec qclone-v7.3 5.20) with errors.Is.
+var (
+	ErrUsage   = errors.New("bad arguments")                                           // exit 2: a missing or empty argument
+	ErrSource  = errors.New("a source doesn't exist, or isn't a file, folder or link") // exit 19
+	ErrNotDir  = errors.New("the destination exists and isn't a folder")               // exit 20
+	ErrNested  = errors.New("copying into itself")                                     // exit 21
+	ErrCollide = errors.New("two sources would be copied to the same place")           // exit 22
+)
+
+// Error is a refusal from Resolve. Its message names the arguments by their
+// position (source 2, the destination), never by path, so it can go to
+// stderr; Named are the arguments it names, for the terminal only.
+type Error struct {
+	Kind  error  // one of the Err values above
+	Msg   string // "source 2 doesn't exist"
+	Named []Arg
+}
+
+// Arg is one argument a refusal names: "source 2" and its path as typed.
+type Arg struct{ What, Path string }
+
+func (e *Error) Error() string { return e.Msg }
+func (e *Error) Unwrap() error { return e.Kind }
+
+func refuse(kind error, named []Arg, format string, a ...interface{}) *Error {
+	return &Error{Kind: kind, Msg: fmt.Sprintf(format, a...), Named: named}
+}
+
+func srcArg(n int, path string) []Arg { return []Arg{{fmt.Sprintf("source %d", n), path}} }
+
+// why is an error's reason without its path, when it has one.
+func why(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
+}
+
 // Plan is the whole job.
 type Plan struct {
 	Roots   []Root
@@ -49,17 +89,17 @@ type Plan struct {
 // Resolve checks the arguments: SRC... DST.
 func Resolve(args []string) (*Plan, error) {
 	if len(args) < 2 {
-		return nil, errors.New("need at least one source and a destination")
+		return nil, refuse(ErrUsage, nil, "need at least one source and a destination")
 	}
 	dst := filepath.Clean(args[len(args)-1])
 	if fi, err := os.Stat(dst); err == nil && !fi.IsDir() {
-		return nil, fmt.Errorf("destination %s exists and is not a directory", dst)
+		return nil, refuse(ErrNotDir, []Arg{{"the destination", dst}}, "the destination exists and isn't a folder")
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return nil, refuse(ErrNotDir, []Arg{{"the destination", dst}}, "the destination can't be looked at: %s", why(err))
 	}
 	p := &Plan{Dst: dst}
-	for _, arg := range args[:len(args)-1] {
-		r, err := resolveOne(arg, dst)
+	for i, arg := range args[:len(args)-1] {
+		r, err := resolveOne(arg, dst, i+1)
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +115,7 @@ func Resolve(args []string) (*Plan, error) {
 			fa, fb := strings.ToLower(a.Dst), strings.ToLower(b.Dst)
 			if within(fa, fb) || within(fb, fa) {
 				if a.Kind != Dir && b.Kind != Dir && a.Dst == b.Dst {
-					return nil, fmt.Errorf("%s and %s would both be copied to %s", a.Arg, b.Arg, a.Dst)
+					return nil, refuse(ErrCollide, append(srcArg(i+1, a.Arg), srcArg(j+1, b.Arg)...), "sources %d and %d would both be copied to the same place", i+1, j+1)
 				}
 				p.Overlap = true
 			}
@@ -92,26 +132,33 @@ func contentsArg(arg string) bool {
 	return b == "." || b == ".."
 }
 
-func resolveOne(arg, dst string) (Root, error) {
+// resolveOne resolves source n (1-based) of the arguments.
+func resolveOne(arg, dst string, n int) (Root, error) {
 	if arg == "" {
-		return Root{}, errors.New("empty source path")
+		return Root{}, refuse(ErrUsage, nil, "source %d is empty", n)
 	}
 	src := filepath.Clean(arg)
 	r := Root{Arg: arg, Src: src}
+	missing := func(err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return refuse(ErrSource, srcArg(n, arg), "source %d doesn't exist", n)
+		}
+		return refuse(ErrSource, srcArg(n, arg), "source %d can't be looked at: %s", n, why(err))
+	}
 	if contentsArg(arg) {
 		fi, err := os.Stat(src)
 		if err != nil {
-			return r, err
+			return r, missing(err)
 		}
 		if !fi.IsDir() {
-			return r, fmt.Errorf("%s: not a directory", arg)
+			return r, refuse(ErrSource, srcArg(n, arg), "source %d ends in / but isn't a folder", n)
 		}
 		r.Contents, r.Kind, r.Dst = true, Dir, dst
 		return r, nil
 	}
 	fi, err := os.Lstat(src)
 	if err != nil {
-		return r, err
+		return r, missing(err)
 	}
 	switch m := fi.Mode(); {
 	case m.IsDir():
@@ -121,7 +168,7 @@ func resolveOne(arg, dst string) (Root, error) {
 	case m&fs.ModeSymlink != 0:
 		r.Kind = Symlink
 	default:
-		return r, fmt.Errorf("%s: not a file, directory or link", arg)
+		return r, refuse(ErrSource, srcArg(n, arg), "source %d isn't a file, folder or link", n)
 	}
 	r.Label = filepath.Base(src)
 	r.Dst = filepath.Join(dst, r.Label)
@@ -134,29 +181,33 @@ func resolveOne(arg, dst string) (Root, error) {
 // It compares by file identity, not by name, so letter case, Unicode forms,
 // firmlinks and symlinks can't get past it.
 func checkInside(p *Plan) error {
-	for _, r := range p.Roots {
+	for i, r := range p.Roots {
+		n := i + 1
 		src, err := os.Stat(r.Src)
 		if err != nil {
-			return err
+			return refuse(ErrSource, srcArg(n, r.Arg), "source %d can't be looked at: %s", n, why(err))
 		}
-		if under(r.Dst, src) {
+		if Under(r.Dst, src) {
 			if r.Kind == Dir {
-				return fmt.Errorf("destination %s is inside source %s", r.Dst, r.Arg)
+				return refuse(ErrNested, srcArg(n, r.Arg), "the destination is inside source %d", n)
 			}
-			return fmt.Errorf("%s would be copied onto itself", r.Arg)
+			return refuse(ErrNested, srcArg(n, r.Arg), "source %d would be copied onto itself", n)
 		}
 		if r.Kind != Dir {
 			continue
 		}
-		if dst, err := os.Stat(r.Dst); err == nil && under(r.Src, dst) {
-			return fmt.Errorf("source %s is inside its destination %s", r.Arg, r.Dst)
+		if dst, err := os.Stat(r.Dst); err == nil && Under(r.Src, dst) {
+			return refuse(ErrNested, srcArg(n, r.Arg), "source %d is inside the destination", n)
 		}
 	}
 	return nil
 }
 
-// under reports whether path, or any directory above it, is the file target.
-func under(path string, target os.FileInfo) bool {
+// Under reports whether path, or any directory above it, is the file target.
+// It compares real directories (os.SameFile on each ancestor), not names, so
+// letter case on a case-insensitive volume, Unicode normalization forms,
+// firmlinks and symlinks in the path can't slip past it.
+func Under(path string, target os.FileInfo) bool {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return false

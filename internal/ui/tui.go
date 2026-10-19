@@ -4,12 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
-
-	"os"
 
 	"qclone/internal/copier"
 )
@@ -162,9 +161,6 @@ func StatusLine(s copier.Snapshot) string {
 		if s.SkippedRanges > 0 {
 			parts = append(parts, Count(s.SkippedRanges)+" skipped")
 		}
-	}
-	if s.Mismatches > 0 {
-		parts = append(parts, Count(s.Mismatches)+" hash mismatches")
 	}
 	if s.Scanning {
 		parts = append(parts, "scanning")
