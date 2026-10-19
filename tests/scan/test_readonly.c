@@ -106,7 +106,7 @@ TEST(read_only_study)
 {
 	const char *allowed[] = {"mask.txt", "errors.txt", NULL};
 	ro_result r = read_only_run("study", NULL, study, NULL, EXIT_ERRORS, allowed);
-	CHECK(has_text(r.term, "--- qclone mask study 2 ---"), "no study block on the terminal:\n%s", r.term);
+	CHECK(has_text(r.term, "--- qclone mask study 3 ---"), "no study block on the terminal:\n%s", r.term);
 	scan_free(r.s);
 }
 

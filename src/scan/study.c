@@ -255,7 +255,7 @@ strvec scan_study_block(scan *s, int64_t seconds)
 	}
 	scan_study_whole *w = s->whole;
 	strvec l = {0};
-	addf(&l, "--- qclone mask study 2 ---");
+	addf(&l, "--- qclone mask study 3 ---");
 	addf(&l, "version %s", s->opt.version);
 	addf(&l, "status %s", status);
 	addf(&l, "chunker chk-phte %s min %d max %d normal nc2 %d nc1 %d", qac_hash_name(s->hash), STUDY_MIN, STUDY_MAX,

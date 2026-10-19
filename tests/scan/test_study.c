@@ -16,7 +16,7 @@
 /* study_grammar is 5.21.7, line by line, for a block with one root
  * (POSIX extended regular expressions). */
 static const char *const study_grammar[] = {
-    "--- qclone mask study 2 ---",
+    "--- qclone mask study 3 ---",
     "version qclone test",
     "status (complete|partial interrupted|partial memory)",
     "chunker chk-phte goldilocks min 16384 max 262144 normal nc2 49152 nc1 32768",

@@ -237,7 +237,7 @@ rotational bit on Linux; `--medium-src` and `--medium-dst` override it):
   anything, how the files sit on their disk: extents per file, the gaps
   between them, and how far the layout's order is from disk order.
 
-## Scanning for duplicates, the mask study, and old records (v7.3)
+## Scanning for duplicates, the mask study, and old records (v7.3, v8)
 
 `--scan` and `--mask-study` write nothing in the folders they read: no data,
 no attribute, no tag, no temporary file, no access time (by default the
@@ -254,15 +254,29 @@ qclone --remove-revfs-xattrs [--apply] [flags] FOLDER [FOLDER...]
 ```
 
 - **What a scan reports**: whole-file duplication (contents with more than
-  one copy, every name counting) and chunk-level duplication, with the
-  FastCDC chunker RevFS will use (16, 64 and 256 KiB at normalization level
-  2), so the chunk figures predict what RevFS would store. Hard links and
+  one copy, every name counting) and chunk-level duplication, with Chk-PHTE,
+  the keyed chunker RevFS uses (one implementation, in the `qachunk` library
+  both link: 16 KiB minimum, 256 KiB maximum, about 64 KiB on average). qclone
+  chunks under a fresh random key each run, never written anywhere (RevFS
+  never gives its keys to a utility), so the chunk figures estimate what RevFS
+  would store rather than predict it chunk for chunk. Hard links and
   clones count as copies but waste nothing they share on disk, edited clones
   included (APFS; Btrfs and XFS on Linux; skipped where files can't share
   blocks, such as HFS+). Two tables, by extension and by size, show where the
   waste is. Folders on different disks are read at the same time; on one
-  disk, one after another. A spinning disk is read in disk order; an SSD with
-  copy mode's degraded-SSD heuristics.
+  disk, one after another. A spinning disk is read in disk order.
+- **An SSD (v8)** is read at the drive's own speed: every file front to back,
+  with as many reads in flight as the drive turns out to want (measured as it
+  goes), at most 64 files open, and a fixed pool of read buffers, so memory
+  stays flat however many files there are. Chunking and naming run on the
+  performance cores (`--workers N` to use more, say all of them); a big scan
+  of an internal SSD is limited by the processor, not the drive. At the first
+  sign of trouble (a read that fails or takes over half a second, the disk's
+  own error counters moving) qclone switches that disk to copy mode's
+  cautious reading for the rest of the run, still front to back. A file that
+  makes no progress for 5 seconds on a healthy drive gets a stall record in
+  the error file, and the error file's header gives the run's bounds (open
+  files, read buffers, memory).
 - **`--files-only`** reads only files whose size another file shares, and
   says plainly that chunk sharing wasn't measured. Run a full scan once per
   drive.
@@ -304,9 +318,10 @@ qclone --mask-study /Volumes/SomeDisk/study-folder
 
 If the volume isn't mounted noatime, qclone refuses (exit 10) and prints the
 `sudo mount -u -o noatime` command for it; run that and start again, or add
-`--ignore-noatime`. Copy the block from `--- qclone mask study 2 ---` to
-`--- end 32 lines ---`, or add `--create-fastcdc-mask-stats FILE` and copy the
-file.
+`--ignore-noatime`. Copy the block from `--- qclone mask study 3 ---` to
+`--- end 32 lines ---`, or add `--create-mask-stats FILE` and copy the file.
+Study 3 measures the same six masks as study 2, now on Chk-PHTE's cipher
+output; the old flag name, `--create-fastcdc-mask-stats`, still works.
 
 **Old records**: `qclone --remove-revfs-xattrs FOLDER` counts them;
 `--apply` removes them, from sources and from earlier copies alike. It never
@@ -324,7 +339,7 @@ Exit status, for every mode:
 | 4 | stopped by an internal error (details in the error file) |
 | 10 | a volume isn't mounted noatime (or read-only) |
 | 11 | an output would be inside a folder given |
-| 12 | `--duplog` or `--create-fastcdc-mask-stats` names a file that exists |
+| 12 | `--duplog` or `--create-mask-stats` names a file that exists |
 | 13 | an output can't be created |
 | 14 | one folder given is inside another |
 | 15 | a folder given isn't a folder, or can't be opened |
@@ -371,6 +386,13 @@ A full-screen ASCII display, redrawn four times a second:
 - with a spinning destination, the buffer (RAM, scratch, the subtree being
   read) and the layout
 - a line for a disk in the problem state
+- with a scan of a healthy SSD (v8), in place of the lanes: the reads in
+  flight against the number wanted and, when short, which limit held them
+  back (no free buffer, open-file cap, no unread bytes, workers behind); the
+  tuner for that number, which waits rather than measure while short; the
+  workers, how busy they are, and the read buffers in use; qclone's own read
+  rate beside the whole disk's; the files oldest-opened first, each with its
+  window of reads; and the stall count
 - the error count, the error file, and the last error
 
 The display always goes to `/dev/tty`; nothing goes to stdout. With no
@@ -432,22 +454,28 @@ at once.
 brew install qrux/tap/qclone
 ```
 
-Homebrew builds it from the release's source on your Mac, with Go. Releases are published with `make release VERSION=x.y.z`; see
-`packaging/homebrew/`.
+Homebrew builds it from the release's source on your Mac, with the C compiler
+from Xcode's command line tools; the chunker library (`vendor/qachunk`) comes
+in the same source. Releases are published with `make release VERSION=x.y.z`;
+see `packaging/homebrew/`.
 
 ## Building and trying it
 
 ```
 make build       # build/qclone and the demo-data generator
-make test        # vet and all tests, with the race detector
-make linux-check # vet and compile everything for Linux (amd64 and arm64)
+make test        # all tests, built with the address and undefined-behavior sanitizers
+make race        # all tests again under the thread sanitizer
+make linux-check # compile everything for Linux (x86-64 and arm64, with zig cc)
+make ceilings DIR=/path/to/scratch   # the drive's and the processor's ceilings, and a scan judged against them
 make demo        # ~1 GB copy on a simulated degraded SSD, to watch the tuner work
 make demo-spinning # the same tree from a simulated spinning disk with weak spots,
                  # onto a destination treated as spinning: the three phases
 make survey VOL=/path/to/folder   # extents, gaps, and S against disk order
 make scan DIR=/path/to/folder   # the read-only duplication scan, logged
 make mask-study DIR=/path/to/folder   # the masks compared; the block lands in _logs
-make cdc-vectors # the chunker against its C reference
+make qachunk-sync  # take ~/proj/qrux/qachunk's main into vendor/qachunk
+make qachunk-check # vendor/qachunk is qachunk's main, unchanged
+make tuner-diag  # the tuners' decisions on the demo tree, through simulated drives
 make demo-fixed  # the same copy the way rclone does it: 4 files at once, one 1M read each
 make demo-rescue # a failing drive: a plain pass, then a --rescue pass
 make install     # copy qclone to ~/bin
@@ -471,6 +499,8 @@ and inside the drive the two are served apart.
 - Local to local only: no cloud remotes.
 - macOS first; Linux builds (disk counters from /sys/block, extents from
   FIEMAP) but its tests haven't been run there yet.
+- Written in C since v8 (it was Go through v7.3); the chunker and BLAKE3 are
+  the `qachunk` library RevFS links too.
 - Copied since v6: extended attributes (and with them resource forks and
   Finder tags). Not copied: ACLs, file flags, ownership, hard links (each link
   becomes its own file), symlink times, and the attributes of symlinks.

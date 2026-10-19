@@ -50,9 +50,8 @@ else
   [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"
   [ -z "$(git status --porcelain)" ] || die "uncommitted changes"
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "main is not what GitHub has: push or pull first"
-  say "vet and tests"
-  go vet ./...
-  go test -count=1 ./...
+  say "tests"
+  make --no-print-directory _test
   if [ -n "${DRY_RUN:-}" ]; then
     say "DRY_RUN: would tag $tag at $(git rev-parse --short HEAD) and push it; the rest needs the tag on GitHub, so stopping here"
     exit 0
@@ -73,7 +72,7 @@ for try in 1 2 3 4 5; do
 done
 sha="$(shasum -a 256 "$work/src.tar.gz" | cut -d' ' -f1)"
 tar -xzf "$work/src.tar.gz" -C "$work/src" --strip-components 1
-(cd "$work/src" && go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o ../qclone ./cmd/qclone)
+(cd "$work/src" && make --no-print-directory binary BUILD_VERSION="$VERSION" WERROR= && cp build/qclone ../qclone)
 got="$("$work/qclone" --version)"
 [ "$got" = "qclone $VERSION" ] || die "the tarball builds a qclone that says '$got'"
 say "tarball $url"
