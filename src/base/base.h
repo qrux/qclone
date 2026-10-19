@@ -192,8 +192,8 @@ void chan_free(chan *c); /* after every user is done */
 typedef struct {
 	uint64_t *keys;
 	void **vals;
-	uint8_t *used;
-	size_t n, cap;
+	uint8_t *used; /* 0 empty, 1 live, 2 deleted */
+	size_t n, dead, cap;
 } u64map;
 void u64map_init(u64map *m);
 void *u64map_get(const u64map *m, uint64_t key, bool *found);

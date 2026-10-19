@@ -44,6 +44,7 @@ typedef struct {
 	bool quarantined; /* nothing fresh left in it, and some of it is slow: it moves only in the slow lane */
 	bool recovered;   /* it has had slow reads, and now a fresh region of it is being read */
 	bool slow_lane;   /* it holds a place in the slow lane: its slow work is being read */
+	int64_t window;   /* v8's healthy reader: its cursor to the end of its furthest read */
 } status_active;
 
 /* status_active_free frees a's string and zeroes it. NULL-safe. */
@@ -66,6 +67,24 @@ typedef struct {
 } status_device_view;
 
 typedef VEC(status_active) status_active_vec;       /* push with vec_push; strings owned */
+
+/* status_v8 is the scan's healthy-drive reader, for the display's v8 lines
+ * (qclone v8, Figure 3). No pointers: copy it by value. */
+typedef struct {
+	bool on;            /* the healthy reader is reading (else these lines aren't shown) */
+	int target, actual; /* reads in flight wanted, and outstanding */
+	char shortfall[32]; /* why actual < target ("open-file cap", ...); "" when there's none */
+	int64_t read_size;
+	tuner_status tuner; /* R's tuner (FLYING) */
+	int open, open_cap, workers;
+	bool pcores;        /* the workers are the performance cores (the default) */
+	double busy;        /* the workers' busy share since the last frame, 0 to 1 */
+	int64_t hold, hold_cap;
+	int64_t stalls;     /* stall records written */
+	int stalled_now;
+	double own_rate;    /* qclone's own reads of this disk, bytes/s */
+	bool own_rate_ok;
+} status_v8;
 typedef VEC(status_device_view) status_device_vec; /* push with vec_push */
 
 /* status_snapshot is everything the display needs, taken at one moment.
@@ -91,6 +110,7 @@ typedef struct {
 	char *last_error;
 	int64_t retries;
 	tuner_status slow_tuner; /* R; mode "off" when there's no slow lane */
+	status_v8 v8;            /* the scan's healthy-drive reader (v8) */
 	int queue;               /* Q */
 	char *queue_how;         /* "measured", "set", or "default" (no fresh data to measure) */
 	int slow_lane;           /* R */

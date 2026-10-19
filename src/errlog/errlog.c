@@ -19,6 +19,17 @@ struct errlog {
 	bool wrote; /* the file was created */
 };
 
+void errlog_header_line(errlog *l, const char *line)
+{
+	pthread_mutex_lock(&l->mu);
+	if (l->fd < 0 && !l->wrote) {
+		char *h = xasprintf("%s# %s\n", l->header, line);
+		free(l->header);
+		l->header = h;
+	}
+	pthread_mutex_unlock(&l->mu);
+}
+
 char *errlog_default_path(int64_t now)
 {
 	char stamp[20];

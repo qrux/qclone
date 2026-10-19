@@ -203,7 +203,7 @@ int devstat_for_path(const char *path, devstat_source *out, qerr *err)
 {
 	struct statfs fs;
 	if (statfs(path, &fs) != 0)
-		return qerr_set(err, errno, "%s", strerror(errno));
+		return ({ char et_[128]; qerr_set(err, errno, "%s", errno_text(errno, et_)); });
 	const char *from = fs.f_mntfromname;
 	if (!str_has_prefix(from, "/dev/disk"))
 		return qerr_set(err, 0, "not on a local disk (%s)", fs.f_fstypename);

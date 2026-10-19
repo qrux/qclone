@@ -751,6 +751,42 @@ static void tuner_lines(renderer *r, line_vec *out)
 		vec_push(out, probes(r));
 }
 
+/* v8_lines are the scan's healthy-drive reader (qclone v8, Figure 3): the
+ * reads in flight against the target and, when short, which limit; R's
+ * tuner, which holds while there's a shortfall (Behavior 5, tuner honesty);
+ * the workers, their busy share and the hold. */
+static void v8_lines(renderer *r, line_vec *out)
+{
+	const status_v8 *v = &r->s->v8;
+	ui_line *head = ui_nl(r);
+	ui_line_add(head, ST_BCYAN, " READS   ");
+	ui_line_addf(head, ST_BOLD, "%d flying of %d x %s", v->actual, v->target, ui_chunk(v->read_size).s);
+	if (v->shortfall[0] != 0 && !r->s->done)
+		ui_line_addf(head, ST_YELLOW, "   short: %s", v->shortfall);
+	else
+		ui_line_add(head, ST_GRAY, "   no shortfall");
+	vec_push(out, head);
+	ui_line *fly;
+	if (v->shortfall[0] != 0 && !r->s->done && strcmp(v->tuner.mode, "fixed") != 0) {
+		fly = ui_nl(r);
+		ui_line_add(fly, ST_BCYAN, " FLYING  ");
+		ui_line_addf(fly, ST_PLAIN, "%d", v->tuner.readers);
+		ui_line_addf(fly, ST_GRAY, ", waiting: shortfall (%s)", v->shortfall);
+	} else {
+		fly = tuner_line(r, " FLYING  ", &v->tuner, "flying reads", "");
+	}
+	vec_push(out, fly);
+	ui_line *w = ui_nl(r);
+	ui_line_add(w, ST_BCYAN, " WORKERS ");
+	if (v->pcores)
+		ui_line_addf(w, ST_PLAIN, "%d on P-cores", v->workers);
+	else
+		ui_line_addf(w, ST_PLAIN, "%d", v->workers);
+	ui_line_addf(w, ST_PLAIN, "   busy %s", ui_percent(v->busy).s);
+	ui_line_addf(w, ST_GRAY, "   hold %s / %s", ui_bytes(v->hold).s, ui_bytes(v->hold_cap).s);
+	vec_push(out, w);
+}
+
 /* --- the disks ------------------------------------------------------------------ */
 
 static const char *medium(const char *m)
@@ -789,8 +825,14 @@ static void disk_name(ui_line *l, const status_device_view *d)
 	sb_free(&b);
 }
 
-static void disk_stats(ui_line *m, const status_device_view *d)
+static void disk_stats(ui_line *m, const status_device_view *d, const status_v8 *v8)
 {
+	/* v8 (Behavior 5.6): qclone's own reads beside the whole device's */
+	if (v8 != NULL && v8->on && strcmp(d->role, "source") == 0 && v8->own_rate_ok) {
+		ui_line_add(m, ST_PLAIN, "qclone ");
+		ui_line_add(m, ST_BOLD, ui_rate(v8->own_rate).s);
+		ui_line_add(m, ST_PLAIN, "   device ");
+	}
 	if (!d->ok) {
 		ui_line_add(m, ST_GRAY, "measuring...");
 		return;
@@ -834,7 +876,7 @@ static void disks(renderer *r, line_vec *out)
 		ui_line *one = ui_nl(r);
 		disk_name(one, &dv->v[i]);
 		ui_line_add(one, ST_PLAIN, "   ");
-		disk_stats(one, &dv->v[i]);
+		disk_stats(one, &dv->v[i], &r->s->v8);
 		fits = fits && one->w <= r->W;
 		vec_push(&single, one);
 	}
@@ -849,7 +891,7 @@ static void disks(renderer *r, line_vec *out)
 		ui_line *l = ui_nl(r), *m = ui_nl(r);
 		ui_line_pad(m, LABEL_W);
 		disk_name(l, &dv->v[i]);
-		disk_stats(m, &dv->v[i]);
+		disk_stats(m, &dv->v[i], &r->s->v8);
 		vec_push(out, l);
 		vec_push(out, m);
 	}
@@ -873,6 +915,8 @@ static void files(renderer *r, int room, line_vec *out)
 	bool entries = ui_eq(s->unit, "entries");
 	if (n > 0 && entries) {
 		ui_line_add(head, ST_PLAIN, "working on");
+	} else if (s->v8.on) {
+		ui_line_addf(head, ST_PLAIN, "%d open of %d, oldest first", s->v8.open, s->v8.open_cap);
 	} else if (n > 0) {
 		ui_line_addf(head, ST_PLAIN, "%s on %s", ui_plural(s->reading, "read").s, ui_plural((int64_t)n, "file").s);
 		int q = 0;
@@ -924,7 +968,12 @@ static void files(renderer *r, int room, line_vec *out)
 	 * thousands commas (kB under 1 MB), as wide as 99 TB; then "/" and its
 	 * size, short. */
 	size_t *order = xmalloc((n + 1) * sizeof *order);
-	ui_history_sort_files(r->h, s->active.v, n, order);
+	if (s->v8.on) { /* oldest-opened first, as given, so a stall sits at the top */
+		for (size_t i = 0; i < n; i++)
+			order[i] = i;
+	} else {
+		ui_history_sort_files(r->h, s->active.v, n, order);
+	}
 	file_row *rows = xcalloc(show + 1, sizeof *rows);
 	/* the rate column is as wide as a rate even when none shows, so it never moves */
 	int w_rate = ilen(ui_rate_col(0).s), w_left = 0, w_size = 0;
@@ -932,7 +981,10 @@ static void files(renderer *r, int room, line_vec *out)
 		const status_active *a = &s->active.v[order[i]];
 		file_row *w = &rows[i];
 		w->a = a;
-		w->left = ui_left_col(a->size - a->done > 0 ? a->size - a->done : 0);
+		if (s->v8.on) /* how much is in flight or waiting, not what's left */
+			snprintf(w->left.s, sizeof w->left.s, "window %s", ui_bytes(a->window).s);
+		else
+			w->left = ui_left_col(a->size - a->done > 0 ? a->size - a->done : 0);
 		w->size = ui_size_col(a->size);
 		if (a->size > 0)
 			w->frac = (double)a->done / (double)a->size;
@@ -968,7 +1020,10 @@ static void files(renderer *r, int room, line_vec *out)
 		ui_bar(l, bar_w, w->frac, w->fill, "-");
 		ui_line_addf(l, w->name, " %6s  ", ui_percent(w->frac).s);
 		ui_line_addf(l, w->rate_st, "%*s", w_rate, w->rate.s);
-		ui_line_addf(l, ST_GRAY, "  %*s / %*s  ", w_left, w->left.s, w_size, w->size.s);
+		if (s->v8.on)
+			ui_line_addf(l, ST_GRAY, "  %*s   %*s  ", w_left, w->left.s, w_size, w->size.s);
+		else
+			ui_line_addf(l, ST_GRAY, "  %*s / %*s  ", w_left, w->left.s, w_size, w->size.s);
 		char *c = ui_clean(status_str(w->a->show));
 		ui_line_add(l, w->name, ui_keep(r, ui_fit_path(c, r->W - l->w)));
 		free(c);
@@ -986,6 +1041,16 @@ static void files(renderer *r, int room, line_vec *out)
 static void errors_lines(renderer *r, line_vec *out)
 {
 	const status_snapshot *s = r->s;
+	if (s->v8.on) { /* v8: any stall on a healthy drive is a failure in the tests */
+		ui_line *st = ui_nl(r);
+		ui_line_add(st, ST_BCYAN, " STALLS ");
+		if (s->v8.stalls == 0)
+			ui_line_add(st, ST_GRAY, "0");
+		else
+			ui_line_addf(st, ST_BRED, "%s (%d now): records in the error file", ui_count(s->v8.stalls).s,
+			             s->v8.stalled_now);
+		vec_push(out, st);
+	}
 	ui_line *l = ui_nl(r);
 	ui_line_add(l, ST_BCYAN, " ERRORS ");
 	vec_push(out, l);
@@ -1048,7 +1113,10 @@ strvec ui_render(const ui_frame *f, const status_snapshot *s, ui_history *h)
 	header(r, &top);
 	total(r, &top);
 	extra(r, &top);
-	tuner_lines(r, &tun);
+	if (s->v8.on)
+		v8_lines(r, &tun);
+	else
+		tuner_lines(r, &tun);
 	if (ui_eq(s->mode, "remove") || ui_eq(s->mode, "survey")) {
 		tun.n = 0; /* no file data is read */
 	} else if (status_str(s->phase)[0] != 0) {

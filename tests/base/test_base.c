@@ -184,3 +184,22 @@ TEST(time_formats)
 	fmt_stamp(b, wall_ns());
 	CHECK_INT(strlen(b), 15);
 }
+
+/* Puts and deletes forever in a small map: deleted slots must not fill it
+ * (a lookup of a missing key would never stop). */
+TEST(u64map_churn)
+{
+	u64map m;
+	u64map_init(&m);
+	for (uint64_t i = 0; i < 200000; i++) {
+		u64map_put(&m, i, (void *)1);
+		if (i >= 8)
+			CHECK(u64map_del(&m, i - 8), "del");
+		bool f;
+		u64map_get(&m, i + 1000000, &f);
+		CHECK(!f, "found a missing key");
+	}
+	CHECK_INT(m.n, 8);
+	CHECK(m.cap <= 64, "the map grew to %zu for 8 entries", m.cap);
+	u64map_free(&m);
+}

@@ -8,7 +8,7 @@ int xattrnames_errno(qerr *err, int code)
 {
 	if (code == ENOTSUP)
 		return qerr_set(err, code, "%s", XATTRNAMES_NOT_SUPPORTED_MSG);
-	return qerr_set(err, code, "%s", strerror(code));
+	return ({ char et_[128]; qerr_set(err, code, "%s", errno_text(code, et_)); });
 }
 
 static int cmp_str(const void *a, const void *b)

@@ -337,8 +337,12 @@ static void *control_loop(void *arg)
 		}
 		for (size_t i = 0; i < s->groups.n; i++) {
 			scan_group *g = s->groups.v[i];
-			if (g->d != NULL)
-				dispatch_tick(g->d, now, near_end(g, now));
+			if (g->hdd)
+				continue;
+			bool ne = near_end(g, now);
+			healthy_tick(s, g, now, ne);
+			if (g->d != NULL && g->d_started)
+				dispatch_tick(g->d, now, ne);
 		}
 		const scan_hooks *h = scan_hooks_of(s);
 		if (h != NULL && h->tick != NULL)
@@ -394,6 +398,24 @@ static qac_hash chunker_hash(const scan_options *o)
 	return QAC_GOLDILOCKS;
 }
 
+/* scan_bounds_header puts the run's bounds, computed now, in the log's
+ * header (v8: open files, the hold, resident memory; nothing grows with the
+ * number of files but the index, which the budget caps). The healthy
+ * reader's pool is open-file cap x 8 reads + workers, of the read size. */
+void scan_bounds_header(scan *s, int ssds)
+{
+	int w = scan_workers(s);
+	int cap = QC_MIN(256, QC_MAX(4 * w, 64));
+	int64_t rs = s->opt.chunk > 0 ? s->opt.chunk : (128 << 10);
+	int64_t pool = (int64_t)(cap * 8 + w) * rs;
+	int64_t bound = s->budget + (int64_t)ssds * pool + SCAN_MIN_BESIDE;
+	char *l = xasprintf("bounds: %d workers; per SSD, open files %d and hold %lld bytes (%d x 8 reads + %d, "
+	                    "of %lld bytes); resident memory bound %lld bytes (the budget %lld + the holds + 256 MiB)",
+	                    w, cap, (long long)pool, cap, w, (long long)rs, (long long)bound, (long long)s->budget);
+	errlog_header_line(s->errs, l);
+	free(l);
+}
+
 /* scan_ready makes what the run and the display need, at the end of
  * prepare: the chunker's key, the index, the meters, the dispatchers, the
  * disks' watchers. */
@@ -426,14 +448,19 @@ void scan_ready(scan *s)
 	case SCAN_FILES_ONLY:
 		break;
 	}
+	int ssds = 0;
 	for (size_t i = 0; i < s->groups.n; i++) {
 		scan_group *g = s->groups.v[i];
 		g->meter = rate_new(s->started);
-		if (!g->hdd)
+		if (!g->hdd) {
 			scan_new_dispatcher(s, g);
+			healthy_init(s, g);
+			ssds++;
+		}
 		if (devstat_source_ok(&g->src))
 			g->watch = status_watcher_new("source", g->src);
 	}
+	scan_bounds_header(s, ssds);
 }
 
 /* scan_error_file creates the error file now and returns it (for the crash

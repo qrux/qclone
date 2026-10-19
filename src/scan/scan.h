@@ -123,6 +123,8 @@ typedef struct {
 	/* key, when not NULL, is the chunker's key instead of a fresh random one
 	 * (QAC_KEY_BYTES), so a test can cut the same chunks itself. v8: new. */
 	const uint8_t *key;
+	/* stall_ns, when > 0, is the healthy reader's stall time (5 s otherwise). */
+	int64_t stall_ns;
 	void *ctx;
 } scan_hooks;
 
@@ -155,6 +157,7 @@ typedef struct {
 	 * QCLONE_CHUNKER=toeplitz in the environment picks QAC_TOEPLITZ, for
 	 * measurements, and anything else QAC_GOLDILOCKS). */
 	qac_hash chunker_hash;
+	int workers; /* chunking threads on an SSD; 0: the performance cores (v8 Behavior 4) */
 
 	/* The terminal: each piece of text the scan shows goes to term (NULL:
 	 * none: nothing is shown). Called from one thread at a time. */

@@ -3,10 +3,11 @@
  * reads, holds and chunks; copy mode would write.
  *
  * Everything about the dispatcher is in this file: the caller it's given,
- * the hold's eligibility, the open-files cap, and the four calls run.c makes
- * for every SSD group (ssd_start, ssd_push, ssd_idle, ssd_finish). A
- * different reader replaces those four and delivers through reader.h. */
-#include "scan/internal.h"
+ * the hold's eligibility, the open-files cap, and its start, push and
+ * finish. v8: it reads only a group whose drive showed trouble (healthy.c
+ * moves it here), with front_to_back set, so each file is still read from
+ * its cursor forward within a window of reads (Behavior 7.2). */
+#include "scan/reader.h"
 
 #include <sys/resource.h>
 
@@ -53,6 +54,8 @@ static void c_start(void *ctx, dispatch_file *d, dispatch_spans *out)
 static void c_started(void *ctx, dispatch_file *d) {}
 
 static bool c_gone(void *ctx, dispatch_file *d) { return atomic_load(&ssd_of(d)->gone); }
+
+static int64_t c_cursor(void *ctx, dispatch_file *d) { return scan_reading_cursor(&ssd_of(d)->r); }
 
 static void c_ref(void *ctx, dispatch_file *d) { atomic_fetch_add(&ssd_of(d)->refs, 1); }
 
@@ -276,6 +279,7 @@ void scan_new_dispatcher(scan *s, scan_group *g)
 	    .window = DISPATCH_HASH_WINDOW,
 	    .eligible = eligible,
 	    .eligible_ctx = s,
+	    .front_to_back = true,
 	};
 	if (devstat_source_ok(&g->src))
 		o.source_stats = g->src;
@@ -294,14 +298,15 @@ void scan_new_dispatcher(scan *s, scan_group *g)
 	    .open = c_open,
 	    .read_at = c_read_at,
 	    .trouble = c_trouble,
+	    .cursor = c_cursor,
 	};
 	g->d = dispatch_new(&c, NULL, o, mono_ns());
 	g->open_cap = open_cap(s, g);
 	dispatch_set_max_open(g->d, g->open_cap);
 }
 
-/* ssd_push queues a file for its group's dispatcher. */
-void ssd_push(scan *s, scan_file *f)
+/* dsp_push queues a file for its group's dispatcher. */
+void dsp_push(scan *s, scan_file *f)
 {
 	scan_group *g = f->group;
 	ssd_file *sf = xcalloc(1, sizeof *sf);
@@ -336,8 +341,8 @@ static void *run_dispatcher(void *arg)
 	return NULL;
 }
 
-/* ssd_start starts g's dispatcher, before its walk. */
-void ssd_start(scan *s, scan_group *g)
+/* dsp_start starts g's dispatcher (at the fallback, Behavior 7). */
+void dsp_start(scan *s, scan_group *g)
 {
 	run_arg *a = xmalloc(sizeof *a);
 	*a = (run_arg){s, g};
@@ -348,16 +353,9 @@ void ssd_start(scan *s, scan_group *g)
 	g->d_thread = thread_start(run_dispatcher, a);
 }
 
-/* ssd_idle waits until every file pushed to g's dispatcher is done with. */
-void ssd_idle(scan *s, scan_group *g)
-{
-	while (atomic_load(&g->pending) > 0 && !scan_ctx_done(s) && !atomic_load(&s->abandoned))
-		sleep_ns(10 * NS_MS);
-}
-
-/* ssd_finish tells g's dispatcher the walk is over and waits for it, unless
+/* dsp_finish tells g's dispatcher the walk is over and waits for it, unless
  * a second Ctrl-C said not to (scan_free joins it then). */
-void ssd_finish(scan *s, scan_group *g)
+void dsp_finish(scan *s, scan_group *g)
 {
 	dispatch_queue_close(dispatch_get_queue(g->d));
 	pthread_mutex_lock(&g->live_mu);

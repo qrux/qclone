@@ -66,6 +66,7 @@ struct ssdread {
 	uint64_t nqueued, seq;
 	bool q_closed, quit;
 	atomic_bool stopped;
+	atomic_bool no_watch;
 	rfile *open_head, *open_tail;
 	int open, open_peak;
 	rfile *ready_head, *ready_tail;
@@ -350,7 +351,7 @@ static ssize_t do_read(ssdread *r, rfile *f, void *buf, size_t n, uint64_t off, 
 		return r->o.read(r->o.ctx, f->file, f->fd, buf, n, off, err);
 	ssize_t got = pread_full(f->fd, buf, n, (off_t)off);
 	if (got < 0)
-		qerr_set(err, errno, "read: %s", strerror(errno));
+		({ char et_[128]; qerr_set(err, errno, "read: %s", errno_text(errno, et_)); });
 	return got;
 }
 
@@ -565,7 +566,8 @@ static void *worker_main(void *arg)
 /* --- the watch: stalls and slow reads ------------------------------------ */
 
 typedef struct {
-	void *file; /* the caller's: alive for the whole scan, unlike our rfile */
+	void *file; /* the caller's pointer: passed on, never dereferenced here */
+	char *name; /* from describe, taken under the lock */
 	char *text;
 } stall_note;
 
@@ -630,11 +632,13 @@ static void *watch_main(void *arg)
 					nslow++;
 				}
 			}
-			if (!f->stall_told && now - f->moved > r->o.stall_ns && !atomic_load(&r->stopped)) {
+			if (!f->stall_told && now - f->moved > r->o.stall_ns && !atomic_load(&r->stopped) &&
+			    !atomic_load(&r->no_watch)) {
 				f->stall_told = true;
 				r->stalled_now++;
 				r->stalls++;
-				stall_note n = {f->file, stall_record(r, f, now)};
+				stall_note n = {f->file, r->o.describe ? r->o.describe(r->o.ctx, f->file) : NULL,
+				                stall_record(r, f, now)};
 				vec_push(&notes, n);
 			}
 		}
@@ -643,12 +647,9 @@ static void *watch_main(void *arg)
 		/* the callbacks run unlocked, with the caller's own file pointers */
 		pthread_mutex_unlock(&r->m);
 		for (size_t i = 0; i < notes.n; i++) {
-			char *name = r->o.describe ? r->o.describe(r->o.ctx, notes.v[i].file) : NULL;
-			char *rec = xasprintf("stall: %s: %s", name ? name : "a file", notes.v[i].text);
 			if (r->o.stall)
-				r->o.stall(r->o.ctx, notes.v[i].file, rec);
-			free(rec);
-			free(name);
+				r->o.stall(r->o.ctx, notes.v[i].file, notes.v[i].name, notes.v[i].text);
+			free(notes.v[i].name);
 			free(notes.v[i].text);
 		}
 		if (nslow && r->o.trouble)
@@ -754,6 +755,26 @@ void ssdread_set_target(ssdread *r, int target)
 	pthread_mutex_unlock(&r->m);
 }
 
+void ssdread_watch_stalls(ssdread *r, bool on) { atomic_store(&r->no_watch, !on); }
+
+size_t ssdread_take_queued(ssdread *r, void ***out)
+{
+	VEC(void *) v = {0};
+	pthread_mutex_lock(&r->m);
+	rfile *f;
+	while ((f = queue_pop(r)) != NULL) {
+		vec_push(&v, f->file);
+		r->unfinished--;
+		r->nqueued--;
+		free(f->slots);
+		free(f);
+	}
+	pthread_cond_broadcast(&r->c_done);
+	pthread_mutex_unlock(&r->m);
+	*out = v.v;
+	return v.n;
+}
+
 void ssdread_stop(ssdread *r)
 {
 	rfvec done = {0};
@@ -848,10 +869,20 @@ void ssdread_stats_get(ssdread *r, ssdread_stats *s, size_t max_files)
 		}
 		s->hold_bytes += held;
 		if (s->nfiles < max_files && s->nfiles < (size_t)QC_MAX(r->open, 1))
-			s->files[s->nfiles++] = (ssdread_fileview){f->file, f->size, f->cursor, furthest - f->cursor,
-			                                           held, f->opened, f->moved};
+			s->files[s->nfiles++] = (ssdread_fileview){f->file, r->o.show ? r->o.show(r->o.ctx, f->file) : NULL,
+			                                           f->size, f->cursor, furthest - f->cursor, held,
+			                                           f->opened, f->moved};
 	}
 	pthread_mutex_unlock(&r->m);
+}
+
+void ssdread_stats_free(ssdread_stats *s)
+{
+	for (size_t i = 0; i < s->nfiles; i++)
+		free(s->files[i].name);
+	free(s->files);
+	s->files = NULL;
+	s->nfiles = 0;
 }
 
 bool ssdread_take_shortfall(ssdread *r, ssr_short *why)

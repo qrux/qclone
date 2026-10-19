@@ -40,7 +40,7 @@ void scan_active_del(scan *s, scan_reading *r)
 
 /* show is how the display names a file: its ROOT's last folder, then the
  * path under it (the terminal may show anything, Q's decision A). */
-static char *show(scan *s, scan_file *f)
+char *scan_show(scan *s, scan_file *f)
 {
 	char *p = scan_path_of(s, f->open);
 	const char *abs = f->root->abs;
@@ -148,12 +148,16 @@ void scan_snapshot(scan *s, status_snapshot *sn)
 	char *last = errlog_last(s->errs);
 	status_set(&sn->last_error, last);
 	free(last);
-	/* The first SSD's dispatcher: its lanes and tuners. */
-	scan_group *ssd = NULL;
+	/* v8: the first SSD on the healthy reader gives the v8 lines and its
+	 * files, oldest-opened first; the first SSD fallen back to the
+	 * dispatcher gives its lanes and tuners. */
+	scan_group *ssd = NULL, *healthy = NULL;
 	bool hdd = false;
 	for (size_t i = 0; i < s->groups.n; i++) {
 		scan_group *g = s->groups.v[i];
-		if (g->d != NULL && ssd == NULL)
+		if (!g->hdd && healthy == NULL && healthy_view(s, g, now, &sn->v8, &sn->active))
+			healthy = g;
+		else if (g->d != NULL && g->d_started && ssd == NULL)
 			ssd = g;
 		hdd = hdd || g->hdd;
 		if (g->watch != NULL) {
@@ -198,11 +202,15 @@ void scan_snapshot(scan *s, status_snapshot *sn)
 				status_set(&sn->phase, "disk order, then the deferred files");
 		}
 	}
+	if (healthy != NULL)
+		sn->reading += sn->v8.actual;
 	pthread_mutex_lock(&s->active_mu);
 	for (size_t i = 0; i < s->active.n; i++) {
 		scan_reading *r = s->active.v[i];
+		if (healthy != NULL && r->f->group == healthy)
+			continue; /* listed by the healthy reader, in its order */
 		status_active a = {0};
-		char *sh = show(s, r->f);
+		char *sh = scan_show(s, r->f);
 		status_set(&a.show, sh);
 		free(sh);
 		a.size = r->f->m.size;

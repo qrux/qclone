@@ -205,6 +205,16 @@ struct scan_group {
 	pthread_cond_t d_done;
 	pthread_mutex_t live_mu;
 	ssd_file *live;
+
+	/* healthy.c's: v8's healthy-drive reader, until trouble moves the group
+	 * to the dispatcher (under h_mu). */
+	pthread_mutex_t h_mu;
+	struct ssdread *rd;
+	struct tuner *h_tuner;   /* the flying reads' tuner: R */
+	bool fallback;           /* the drive showed trouble: the dispatcher reads, front to back */
+	bool rd_stopped;
+	int last_short;          /* ssr_short of the last control interval */
+	int64_t busy_ns, busy_at; /* the workers' busy time at the last display frame */
 };
 
 void scan_group_trouble(scan_group *g, const char *why);
@@ -460,6 +470,7 @@ static inline const scan_hooks *scan_hooks_of(scan *s) { return s->opt.hooks; }
 
 /* start.c */
 int64_t scan_hold_for(int64_t budget);
+void scan_bounds_header(scan *s, int ssds);
 int scan_create_output(scan *s, const char *path, qerr *err);
 void scan_close_outputs(scan *s);
 void scan_close_disks(scan *s);
@@ -524,10 +535,22 @@ void scan_read_hdd(scan *s, scan_group *g, scan_file **files, size_t n);
  * (wait until everything pushed is done with), finish after its last (no
  * more files; wait for the reader). Another reader replaces them. */
 void scan_new_dispatcher(scan *s, scan_group *g);
+/* An SSD group's reading (healthy.c): the healthy reader, or after trouble
+ * the dispatcher. */
 void ssd_start(scan *s, scan_group *g);
 void ssd_push(scan *s, scan_file *f);
 void ssd_idle(scan *s, scan_group *g);
 void ssd_finish(scan *s, scan_group *g);
+void healthy_init(scan *s, scan_group *g);
+void healthy_tick(scan *s, scan_group *g, int64_t now, bool near_end);
+void healthy_free(scan_group *g);
+bool healthy_view(scan *s, scan_group *g, int64_t now, status_v8 *v, status_active_vec *files);
+int scan_workers(scan *s);
+char *scan_show(scan *s, scan_file *f); /* a file's name for the display (snapshot.c) */
+/* The dispatcher's reading (ssd.c), the degraded fallback. */
+void dsp_start(scan *s, scan_group *g);
+void dsp_push(scan *s, scan_file *f);
+void dsp_finish(scan *s, scan_group *g);
 void ssd_free_group(scan_group *g); /* at scan_free */
 void scan_add_held(scan *s, int64_t n);
 

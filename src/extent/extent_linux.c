@@ -29,7 +29,7 @@ int extent_sys_of(int fd, int64_t size, bool sync, extent_vec *out, qerr *err)
 			if (e == ENOTSUP || e == EOPNOTSUPP || e == ENOTTY)
 				rc = extent_nomap(err);
 			else
-				rc = qerr_set(err, e, "%s", strerror(e));
+				rc = ({ char et_[128]; qerr_set(err, e, "%s", errno_text(e, et_)); });
 			break;
 		}
 		uint32_t n = fm->fm_mapped_extents;

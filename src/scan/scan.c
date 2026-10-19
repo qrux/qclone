@@ -85,7 +85,10 @@ void scan_free(scan *s)
 			g->d_joined = true;
 		}
 	}
-	/* The files the dispatchers never started first: freeing one gives back
+	/* The healthy readers first (v8): stopping one finishes its files. */
+	for (size_t i = 0; i < s->groups.n; i++)
+		healthy_free(s->groups.v[i]);
+	/* Then the files the dispatchers never started: freeing one gives back
 	 * what it held, which pokes every dispatcher. */
 	for (size_t i = 0; i < s->groups.n; i++)
 		ssd_free_group(s->groups.v[i]);

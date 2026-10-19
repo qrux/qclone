@@ -8,7 +8,7 @@ int xattr_errno(qerr *err, int code)
 {
 	if (code == ENOTSUP)
 		return qerr_set(err, code, "%s", XATTR_NOT_SUPPORTED_MSG);
-	return qerr_set(err, code, "%s", strerror(code));
+	return ({ char et_[128]; qerr_set(err, code, "%s", errno_text(code, et_)); });
 }
 
 uint8_t *xattr_get(const char *path, const char *name, size_t *n, qerr *err)

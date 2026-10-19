@@ -26,7 +26,7 @@ int extent_sys_of(int fd, int64_t size, bool sync, extent_vec *out, qerr *err)
 		if (e != 0) {
 			if (e == ENOTSUP || e == EINVAL)
 				return extent_nomap(err);
-			return qerr_set(err, e, "%s", strerror(e));
+			return ({ char et_[128]; qerr_set(err, e, "%s", errno_text(e, et_)); });
 		}
 		int64_t n = (int64_t)contig;
 		if (n <= 0)

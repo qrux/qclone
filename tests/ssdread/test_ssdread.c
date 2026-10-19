@@ -120,12 +120,12 @@ static void cb_finish(void *ctx, void *file, ssr_end how, const qerr *err)
 	atomic_fetch_add(&c->finished, 1);
 }
 
-static void cb_stall(void *ctx, void *file, const char *rec)
+static void cb_stall(void *ctx, void *file, const char *name, const char *details)
 {
 	tctx *c = ctx;
 	(void)file;
 	pthread_mutex_lock(&c->m);
-	snprintf(c->stall_text, sizeof c->stall_text, "%s", rec);
+	snprintf(c->stall_text, sizeof c->stall_text, "stall: %s: %s", name ? name : "?", details);
 	pthread_mutex_unlock(&c->m);
 	atomic_fetch_add(&c->stalls, 1);
 }

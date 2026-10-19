@@ -78,11 +78,15 @@ typedef struct {
 	/* The file is done with, its descriptor closed. Any thread. err is set
 	 * for SSR_FAIL_OPEN and SSR_FAIL_READ. */
 	void (*finish)(void *ctx, void *file, ssr_end how, const qerr *err);
-	/* A stall record (Behavior 5), one per stalled file, for the log. */
-	void (*stall)(void *ctx, void *file, const char *record);
-	/* Names a file in a stall record (its path); NULL: "file N". The
-	 * returned string is the reader's to free. */
+	/* A stall record (Behavior 5), one per stalled file, for the log: the
+	 * file's name (from describe, NULL without it) and the details. Called
+	 * unlocked: the file may have finished by then, so don't dereference it. */
+	void (*stall)(void *ctx, void *file, const char *name, const char *details);
+	/* Names a file for a stall record (its path), called under the reader's
+	 * lock while the file is surely open. The string is the reader's to free. */
 	char *(*describe)(void *ctx, void *file);
+	/* Names a file for the display's list, the same way; NULL: no names. */
+	char *(*show)(void *ctx, void *file);
 	/* Something looks wrong with the drive: a read failed, or took longer
 	 * than slow_ns. The scan decides what to do (the degraded fallback). */
 	void (*trouble)(void *ctx, const char *why);
@@ -107,6 +111,16 @@ void ssdread_close_queue(ssdread *r);
  * max_target. */
 void ssdread_set_target(ssdread *r, int target);
 
+/* Takes back every file queued and not yet opened, in queue order, into
+ * *out (the caller's to free): they get no finish callback. For a switch
+ * to another reader mid-run (the scan's degraded fallback, Behavior 7). */
+size_t ssdread_take_queued(ssdread *r, void ***out);
+
+/* Turns the stall watch on or off. A stall is defined on a healthy drive
+ * (Behavior 5); once the scan has judged the drive degraded, files still
+ * being read here aren't stalls, they're slow. */
+void ssdread_watch_stalls(ssdread *r, bool on);
+
 /* Stops: no new reads; reads in flight finish; every file not finished ends
  * SSR_STOPPED. */
 void ssdread_stop(ssdread *r);
@@ -120,7 +134,8 @@ void ssdread_free(ssdread *r);
 
 /* One open file, for the display: oldest-opened first. */
 typedef struct {
-	void *file;
+	void *file; /* may finish once ssdread_stats_get returns: don't dereference */
+	char *name; /* from show, or NULL; the caller frees it */
 	uint64_t size, cursor;
 	uint64_t window_bytes; /* cursor to the end of its furthest read */
 	uint64_t held_bytes;   /* read, waiting for the bytes before them or a worker */
@@ -140,10 +155,11 @@ typedef struct {
 	int64_t busy_ns;           /* time workers spent in consume, all workers, so far */
 	uint64_t bytes_read, files_done, files_failed, files_queued;
 	size_t nfiles;
-	ssdread_fileview *files;   /* oldest-opened first, at most max_files; caller frees */
+	ssdread_fileview *files;   /* oldest-opened first, at most max_files; ssdread_stats_free */
 } ssdread_stats;
 
 void ssdread_stats_get(ssdread *r, ssdread_stats *s, size_t max_files);
+void ssdread_stats_free(ssdread_stats *s);
 
 /* Whether a shortfall happened since the last call, and the last reason
  * seen; clears it. The scan's control loop asks this before letting the

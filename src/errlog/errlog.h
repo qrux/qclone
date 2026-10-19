@@ -41,6 +41,10 @@ void errlog_note(errlog *l, const char *op, const char *path, const char *msg);
  * before anything is logged. */
 void errlog_set_opener(errlog *l, errlog_opener open, void *ctx);
 
+/* Adds a line ("# " + line) to the header the file gets when it's created
+ * (v8: the scan's bounds). Has no effect once the file exists. */
+void errlog_header_line(errlog *l, const char *line);
+
 /* Creates the file now, with its header, instead of at the first error, and
  * returns its descriptor (borrowed: the log still owns and closes it), or -1
  * with err filled: qclone points its crash output there when the user names

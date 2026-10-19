@@ -543,6 +543,7 @@ static void rehash(u64map *m, size_t cap)
 	u64map old = *m;
 	m->cap = cap;
 	m->n = 0;
+	m->dead = 0;
 	m->keys = xcalloc(cap, sizeof *m->keys);
 	m->vals = xcalloc(cap, sizeof *m->vals);
 	m->used = xcalloc(cap, 1);
@@ -570,11 +571,16 @@ void *u64map_get(const u64map *m, uint64_t key, bool *found)
 
 void u64map_put(u64map *m, uint64_t key, void *val)
 {
-	if ((m->n + 1) * 4 >= m->cap * 3)
-		rehash(m, m->cap ? m->cap * 2 : 16);
+	/* Deleted slots count against the load too: with none left empty, a
+	 * lookup of a missing key would never stop. Rebuild (doubling only when
+	 * the live entries need it) before that. */
+	if ((m->n + m->dead + 1) * 4 >= m->cap * 3)
+		rehash(m, m->cap == 0 ? 16 : (m->n + 1) * 2 >= m->cap ? m->cap * 2 : m->cap);
 	bool f;
 	size_t i = slot(m, key, &f);
 	if (!f) {
+		if (m->used[i] == 2)
+			m->dead--;
 		m->keys[i] = key;
 		m->used[i] = 1;
 		m->n++;
@@ -591,6 +597,7 @@ bool u64map_del(u64map *m, uint64_t key)
 	if (f) {
 		m->used[i] = 2;
 		m->n--;
+		m->dead++;
 	}
 	return f;
 }

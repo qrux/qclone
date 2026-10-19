@@ -3,6 +3,8 @@
  * unreadable sector, several roots on one disk and on two. */
 #include "counts.h"
 
+#include "ssdread/ssdread.h"
+
 /* read_rec is one read a simulated disk served. */
 typedef struct {
 	char *key;
@@ -42,6 +44,8 @@ typedef struct {
 	bool (*fail)(const char *key, int64_t off, size_t n);  /* EIO */
 	bool (*first_fail)(const char *key);                   /* at its first byte: "invalid argument" */
 	bool (*first_short)(const char *key);                  /* at its first byte: 0 bytes, the end of the file */
+	bool (*stall)(const char *key, int64_t off);           /* this read waits 700 ms first (past the stall line), once */
+	atomic_bool stalled;
 } rec_drive;
 
 static devstat_info rd_info(void *ctx) { return ((rec_drive *)ctx)->inner.info(((rec_drive *)ctx)->inner.ctx); }
@@ -68,6 +72,8 @@ static ssize_t rd_read_at(void *ctx, const char *key, int64_t size, int fd, void
 		return qerr_set(err, EINVAL, "invalid argument");
 	if (off == 0 && d->first_short != NULL && d->first_short(key))
 		return 0;
+	if (d->stall != NULL && d->stall(key, off) && !atomic_exchange(&d->stalled, true))
+		sleep_ns(700 * NS_MS);
 	return d->inner.read_at(d->inner.ctx, key, size, fd, buf, n, off, err);
 }
 
@@ -208,31 +214,50 @@ static bool same_contents(const char *a, const char *b)
 }
 
 typedef struct {
-	int max_open, max_slow;
+	int max_open, max_slow, cap;
+	bool fallback;
 	scan_group *g;
 } degraded_seen;
 
 static void degraded_tick(scan *s, void *ctx)
 {
 	degraded_seen *seen = ctx;
-	dispatch *d = s->groups.v[0]->d;
+	scan_group *g = s->groups.v[0];
+	dispatch *d = g->d;
 	dispatch_stats st;
 	dispatch_get_stats(d, mono_ns(), &st);
-	seen->max_open = QC_MAX(seen->max_open, dispatch_open_files(d));
+	int open = dispatch_open_files(d);
+	pthread_mutex_lock(&g->h_mu);
+	if (g->rd != NULL) {
+		ssdread_stats rs;
+		ssdread_stats_get(g->rd, &rs, 0);
+		open += rs.open;
+		seen->cap = rs.open_cap;
+	}
+	seen->fallback = seen->fallback || g->fallback;
+	pthread_mutex_unlock(&g->h_mu);
+	seen->max_open = QC_MAX(seen->max_open, open);
 	seen->max_slow = QC_MAX(seen->max_slow, st.in_slow + st.stuck);
 }
 
-/* degraded_ssd (10.9): the scan's reads go through copy mode's lanes (slow
- * reads seen, the slow lane used), the hold never holds more than H, the
- * files open never exceed N (4 with 64 MiB reads and a 1 GiB hold), and the
- * counts are those of a plain read of the same files. */
-TEST(degraded_ssd)
+static bool first_old_read(const char *key, int64_t off) { return str_has_suffix(key, "o00.bin") && off == 0; }
+
+/* degraded_fallback (v8 T9; Go's TestDegradedSSD, 10.9, read the whole run
+ * through copy mode's lanes): the scan starts on the healthy reader; a read
+ * past the stall line is trouble, and the group falls back to the cautious
+ * dispatcher for the rest of the run. Its lanes run (slow reads seen); every
+ * file is still read front to back (each read within 8 reads of the lowest
+ * byte its file hasn't had read: no breadth-first jump to its middle); the
+ * bounds hold (files open never over the healthy reader's cap, the hold never
+ * over H); and the counts are those of a plain read of the same files. */
+TEST(degraded_fallback)
 {
+	enum { FSIZE = 4 << 20, CHUNK = 256 << 10 };
 	char *root = P("%s/tree", temp_dir());
 	for (int i = 0; i < 12; i++) {
 		char *a = P("%s/old/o%02d.bin", root, i), *b = P("%s/new/n%02d.bin", root, i);
-		write_gen(a, 200 + (uint64_t)i, 300000);
-		write_gen(b, 200 + (uint64_t)i, 300000); /* same bytes: copies */
+		write_gen(a, 200 + (uint64_t)i, FSIZE + 1000 * (uint64_t)i);
+		write_gen(b, 200 + (uint64_t)i, FSIZE + 1000 * (uint64_t)i); /* same bytes: copies */
 		free(a);
 		free(b);
 	}
@@ -244,13 +269,13 @@ TEST(degraded_ssd)
 	REQUIRE(r.s != NULL);
 	run_free(&r);
 	sim_device *dev = sim_device_new(sim_degraded());
-	rec_drive rd = {.inner = sim_device_drive(dev), .name = "ssd", .log = log_new()};
+	rec_drive rd = {.inner = sim_device_drive(dev), .name = "ssd", .log = log_new(), .stall = first_old_read};
 	sim_drive d = rec_wrap(&rd);
 	rec = rec_new(root, NULL);
 	o = opts(rec, temp_dir(), root, NULL);
 	o.sim = &d;
 	o.nsim = 1;
-	o.chunk = 64 << 20;
+	o.chunk = CHUNK;
 	o.duplog = P("%s/dup.jsonl", temp_dir());
 	degraded_seen seen = {0};
 	scan_hooks h = {.tick = degraded_tick, .ctx = &seen};
@@ -258,11 +283,35 @@ TEST(degraded_ssd)
 	r = run_scan(o, rec);
 	REQUIRE(r.s != NULL && r.code == 0, "exit %d\n%s", r.code, r.term);
 	scan_group *g = r.s->groups.v[0];
-	CHECK(!g->hdd && g->open_cap == 4, "hdd %d, open-files cap %d; want an SSD capped at 4", g->hdd, g->open_cap);
-	CHECK(seen.max_open <= 4, "%d files open at once, over N = 4", seen.max_open);
+	CHECK(!g->hdd, "an SSD");
+	CHECK(seen.fallback, "the stall didn't move the group to the dispatcher");
+	CHECK(seen.max_slow > 0, "no read was ever slow or in the slow lane: the lanes didn't run");
+	CHECK(seen.cap > 0 && seen.max_open <= seen.cap, "%d files open at once, over the cap %d", seen.max_open,
+	      seen.cap);
 	CHECK(atomic_load(&r.s->hold_peak) <= r.s->hold, "the hold peaked at %lld, over H = %lld",
 	      (long long)atomic_load(&r.s->hold_peak), (long long)r.s->hold);
-	CHECK(seen.max_slow > 0, "no read was ever slow or in the slow lane: the lanes didn't run");
+	/* front to back: each read starts within 8 reads of the lowest byte its
+	 * file hadn't had read when it began (reads are logged as they start) */
+	read_log *lg = rd.log;
+	int jumps = 0;
+	for (size_t i = 0; i < lg->reads.n; i++) {
+		read_rec *x = &lg->reads.v[i];
+		int64_t low = 0;
+		bool moved = true;
+		while (moved) {
+			moved = false;
+			for (size_t k = 0; k < i; k++) {
+				read_rec *y = &lg->reads.v[k];
+				if (strcmp(y->key, x->key) == 0 && y->off <= low && low < y->off + (int64_t)y->n) {
+					low = y->off + (int64_t)y->n;
+					moved = true;
+				}
+			}
+		}
+		if (x->off > low + 8 * (int64_t)CHUNK)
+			jumps++;
+	}
+	CHECK(jumps == 0, "%d reads jumped past their file's window (breadth first?)", jumps);
 	CHECK(same_contents(plain, o.duplog), "the degraded drive's counts differ from a plain read's");
 	run_free(&r);
 	sim_device_free(dev);

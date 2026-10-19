@@ -1240,19 +1240,27 @@ static void *dispatch_loop(void *arg)
 			break;
 		dispatch_wait_event(d, DISPATCH_TICK);
 	}
-	/* Stopped, or nothing more: let go of what's left (Go's deferred part). */
+	/* Stopped, or nothing more: let go of what's left (Go's deferred part).
+	 * The distinct files first, then abandon and release each: a file's
+	 * last release lets its caller free it, its regions with it, so no
+	 * region may be looked at after the first release. */
 	u64map released;
 	u64map_init(&released);
+	VEC(dispatch_file *) files = {0};
 	for (size_t i = 0; i < open.n; i++) {
 		dispatch_file *f = open.v[i]->f;
 		bool seen;
 		u64map_get(&released, (uint64_t)(uintptr_t)f, &seen);
 		if (!seen) {
 			u64map_put(&released, (uint64_t)(uintptr_t)f, f);
-			d->c.abandon(d->c.ctx, f);
-			d->c.release(d->c.ctx, f);
+			vec_push(&files, f);
 		}
 	}
+	for (size_t i = 0; i < files.n; i++) {
+		d->c.abandon(d->c.ctx, files.v[i]);
+		d->c.release(d->c.ctx, files.v[i]);
+	}
+	vec_free(&files);
 	u64map_free(&released);
 	vec_free(&open);
 	atomic_store(&d->closed, true);

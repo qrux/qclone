@@ -130,7 +130,7 @@ int devstat_for_path(const char *path, devstat_source *out, qerr *err)
 {
 	struct stat st;
 	if (stat(path, &st) != 0)
-		return qerr_set(err, errno, "%s", strerror(errno));
+		return ({ char et_[128]; qerr_set(err, errno, "%s", errno_text(errno, et_)); });
 	uint64_t dev = (uint64_t)st.st_dev;
 	uint64_t major = ((dev >> 8) & 0xfff) | ((dev >> 32) & ~(uint64_t)0xfff);
 	uint64_t minor = (dev & 0xff) | ((dev >> 12) & ~(uint64_t)0xff);
