@@ -12,6 +12,10 @@ func (s *Scan) finish() Result {
 	s.applyMu.Lock()
 	s.frozen = true
 	s.applyMu.Unlock()
+	s.finished.Store(true)
+	if f := s.opt.BeforeSummary; f != nil {
+		f() // the full-screen display comes down, so what follows stays on screen
+	}
 	if s.stopped() != "" && (s.duplog != nil || s.stats != nil) {
 		s.say("stopped; writing the partial %s", map[bool]string{true: "dup log", false: "numbers"}[s.duplog != nil])
 	}

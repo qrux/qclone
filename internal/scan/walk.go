@@ -32,11 +32,17 @@ type walkFrame struct {
 // disk are read one after another (5.6.1).
 func (s *Scan) walkGroup(ctx context.Context, g *group, found func(*fileRec), done func(*root)) {
 	defer g.walked.Store(true)
-	for _, r := range g.roots {
+	for i, r := range g.roots {
 		if ctx.Err() != nil {
 			return
 		}
 		s.walkRoot(ctx, r, found)
+		if i == len(g.roots)-1 && ctx.Err() == nil {
+			// The last ROOT is walked: everything is found, though it may
+			// not all be read yet.
+			g.walked.Store(true)
+			g.walkComplete.Store(true)
+		}
 		if done != nil && ctx.Err() == nil {
 			done(r)
 		}

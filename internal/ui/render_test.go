@@ -639,3 +639,55 @@ func TestV6LinesShown(t *testing.T) {
 		t.Errorf("status line: %q", st)
 	}
 }
+
+// The modes that walk folders without copying draw copy mode's display: a
+// header naming the mode and the folder, the mode's own lines under the
+// totals, its own Ctrl-C footer; the metadata-only modes count entries, not
+// bytes, and read nothing, so they have no reader lines. At every width.
+func TestModeFrames(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		mode, unit, header, extra, footer string
+	}{
+		{"scan", "", "scan", "1,234 chunks", "writes what was counted, marked partial"},
+		{"files-only", "", "scan, files only", "memory 1 GB", "writes what was counted"},
+		{"study", "", "mask study", "6 mask candidates", "writes what was counted"},
+		{"remove", "entries", "remove-revfs-xattrs", "records on 3 files", "what was removed stays removed"},
+		{"survey", "entries", "survey", "file system apfs", "Ctrl-C stops"},
+	} {
+		s := fakeSnapshot(now)
+		s.Mode, s.Unit = c.mode, c.unit
+		s.Extra = []string{c.extra + " and more", "a second line"}
+		label := map[string]string{"scan": "SCAN   ", "files-only": "SCAN   ", "study": "STUDY  ", "remove": "XATTRS ", "survey": "SURVEY "}[c.mode]
+		if c.unit == "entries" {
+			s.Active = []copier.Active{{Show: "Photos/2019/IMG_4400.CR2", Reading: true}}
+		}
+		h := NewHistory(s.Start)
+		h.Record(now.Add(-2*time.Second), 900, true, 1)
+		f := Frame{W: 120, H: 50, Sources: []string{"/Users/q/Photos"}}
+		joined := stripANSI(strings.Join(Render(f, s, h), "\n"))
+		for _, want := range []string{" qclone   " + c.header + "  /Users/q/Photos", label + c.extra + " and more", "        a second line", c.footer} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("%s: the frame lacks %q:\n%s", c.mode, want, joined)
+			}
+		}
+		if first := strings.SplitN(joined, "\n", 2)[0]; strings.Contains(first, "->") || strings.Contains(joined, "partial files are removed") {
+			t.Errorf("%s: copy mode's header or footer:\n%s", c.mode, joined)
+		}
+		if c.unit == "entries" {
+			if !strings.Contains(joined, "entries/s") || strings.Contains(joined, "READS") || !strings.Contains(joined, "IMG_4400.CR2") {
+				t.Errorf("%s: entries, no reader lines, the entry in hand:\n%s", c.mode, joined)
+			}
+			if st := StatusLine(s); !strings.Contains(st, "entries") {
+				t.Errorf("%s: status line %q", c.mode, st)
+			}
+		}
+		for w := 20; w < 140; w++ {
+			checkFrame(t, Render(Frame{W: w, H: 40, Sources: f.Sources}, s, h), w, 40, fmt.Sprintf("%s at width %d", c.mode, w))
+		}
+		s.Done = true
+		if j := stripANSI(strings.Join(Render(f, s, h), "\n")); !strings.Contains(j, "DONE in") {
+			t.Errorf("%s: a finished frame doesn't say DONE", c.mode)
+		}
+	}
+}

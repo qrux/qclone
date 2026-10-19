@@ -22,10 +22,13 @@ import (
 	"syscall"
 	"time"
 
+	"qclone/internal/devstat"
 	"qclone/internal/errlog"
 	"qclone/internal/exit"
 	"qclone/internal/plan"
+	"qclone/internal/rate"
 	"qclone/internal/scan"
+	"qclone/internal/status"
 	"qclone/internal/ui"
 	"qclone/internal/xattr"
 )
@@ -47,8 +50,10 @@ type Options struct {
 	Args        []string
 	Started     time.Time
 	Term        io.Writer // nil: no terminal, nothing shown
-	Plain       bool
-	FS          scan.FS // nil: the real file systems (Statfs, Lstat, OpenDir)
+	// BeforeReport is called once the walk is over, before the report is
+	// shown: the caller takes its display down.
+	BeforeReport func()
+	FS           scan.FS // nil: the real file systems (Statfs, Lstat, OpenDir)
 
 	// Hooks for tests: AfterEntries, when > 0, calls Pause after that many
 	// entries; Panic panics part way.
@@ -81,6 +86,13 @@ type Run struct {
 	failedEntries, failedAtt atomic.Int64
 	notEntered               atomic.Int64
 	walked                   atomic.Int64
+
+	// The display's (Snapshot).
+	start    time.Time
+	meter    *rate.Meter  // entries walked
+	current  atomic.Value // string: the entry in hand
+	finished atomic.Bool
+	watch    *status.Watcher
 }
 
 // Prepare checks the ROOTs and the error file before anything is walked or
@@ -152,6 +164,11 @@ func Prepare(opt Options) (*Run, error) {
 	}
 	r.errs = errlog.New(r.errPath, opt.Args, opt.Started)
 	r.errs.SetOpener(r.createErrorFile)
+	r.start = time.Now()
+	r.meter = rate.New(r.start)
+	if src, err := devstat.ForPath(r.roots[0].abs); err == nil {
+		r.watch = status.NewWatcher("source+dest", src)
+	}
 	return r, nil
 }
 
@@ -202,13 +219,6 @@ func (w seam) OpenDir(p string) (*os.File, error)  { return w.fs.OpenDir(p) }
 func (r *Run) Do() int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	quit := make(chan struct{})
-	shown := make(chan struct{})
-	if r.opt.Term != nil {
-		go r.progress(quit, shown)
-	} else {
-		close(shown)
-	}
 	seen := map[[2]uint64]bool{}
 	for _, rt := range r.roots {
 		if r.stop.Load() {
@@ -276,6 +286,8 @@ func (r *Run) Do() int {
 			}
 			rt.entries.Add(1)
 			r.walked.Add(1)
+			r.current.Store(path)
+			r.meter.Add(1, time.Now())
 			r.entry(rt, path, fi, kind)
 			if r.opt.AfterEntries > 0 && r.walked.Load() == int64(r.opt.AfterEntries) && r.opt.Pause != nil {
 				r.opt.Pause()
@@ -283,8 +295,13 @@ func (r *Run) Do() int {
 			return kind == "dir"
 		})
 	}
-	close(quit)
-	<-shown
+	r.finished.Store(true)
+	if f := r.opt.BeforeReport; f != nil {
+		f()
+	}
+	if r.watch != nil {
+		defer r.watch.Close()
+	}
 	r.errs.Close()
 	r.report()
 	switch {
@@ -367,43 +384,44 @@ func nameIndex(n string) int {
 	return len(names)
 }
 
-// progress is once a second on the terminal: entries walked, entries with
-// records, attributes removed (or found).
-func (r *Run) progress(quit, shown chan struct{}) {
-	defer close(shown)
-	every := time.Second
-	if r.opt.Plain {
-		every = 10 * time.Second
+// Snapshot is the run as copy mode's full-screen display draws it: entries
+// walked and their rate, the entry in hand, the disk, the counts so far.
+func (r *Run) Snapshot() status.Snapshot {
+	now := time.Now()
+	s := status.Snapshot{Now: now, Start: r.start, Mode: "remove", Unit: "entries", Scanning: !r.finished.Load(),
+		FilesDone: r.walked.Load(), Done: r.finished.Load(), Canceled: r.stop.Load()}
+	if s.Done {
+		s.FilesTotal = s.FilesDone
 	}
-	t := time.NewTicker(every)
-	defer t.Stop()
-	w := r.opt.Term
-	drawn := false
-	for {
-		select {
-		case <-quit:
-			if drawn && !r.opt.Plain {
-				fmt.Fprint(w, "\r\x1b[2K")
-			}
-			return
-		case <-t.C:
-			var with int64
-			for _, rt := range r.roots {
-				with += rt.withRecords.Load()
-			}
-			verb := "found"
-			if r.opt.Apply {
-				verb = "removed"
-			}
-			l := fmt.Sprintf("remove-revfs-xattrs: %s entries walked, %s with records, %s attributes %s", ui.Count(r.walked.Load()), ui.Count(with), ui.Count(r.attrs.Load()), verb)
-			if r.opt.Plain {
-				fmt.Fprintln(w, l)
-			} else {
-				fmt.Fprint(w, "\r\x1b[2K"+l)
-				drawn = true
-			}
-		}
+	s.Rate, s.RateOK = r.meter.Rate(now)
+	s.RateSettled = r.meter.Settled()
+	s.Avg, _ = r.meter.Average(now)
+	s.Peak = max(s.Rate, s.Avg)
+	s.Idle = r.meter.Idle(now)
+	if p, ok := r.current.Load().(string); ok && !s.Done {
+		s.Active = []status.Active{{Show: p, Reading: true}}
+		s.Reading = 1
 	}
+	if r.watch != nil {
+		r.watch.Poll(now, false)
+		s.Devices = []status.DeviceView{r.watch.View()}
+	}
+	var files, dirs, links int64
+	for _, rt := range r.roots {
+		files, dirs, links = files+rt.files.Load(), dirs+rt.dirs.Load(), links+rt.links.Load()
+	}
+	verb := "found (counting only; --apply removes)"
+	if r.opt.Apply {
+		verb = "removed"
+	}
+	s.Extra = []string{fmt.Sprintf("records on %s files, %s folders, %s links; %s attributes %s",
+		ui.Count(files), ui.Count(dirs), ui.Count(links), ui.Count(r.attrs.Load()), verb)}
+	if n := r.failedAtt.Load(); n > 0 {
+		s.Extra = append(s.Extra, fmt.Sprintf("%s attributes couldn't be removed", ui.Count(n)))
+	}
+	s.Errors = r.errs.Count()
+	s.ErrorFile, s.LastError = r.errs.Path(), r.errs.Last()
+	return s
 }
 
 // report is the end, on the terminal only (7.8): the counts, each ROOT's

@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"qclone/internal/errlog"
+	"qclone/internal/rate"
 	"qclone/internal/sim"
+	"qclone/internal/status"
 	"qclone/internal/tuner"
 )
 
@@ -53,8 +55,10 @@ type Options struct {
 	Chunk                     int
 	Buffer                    int64 // the memory budget (0: half of available memory)
 
-	Term         io.Writer // the terminal (nil: none: nothing is shown)
-	Plain, Color bool
+	Term io.Writer // the terminal (nil: none: nothing is shown)
+	// BeforeSummary is called once reading is over, before anything is
+	// written or the summary shown: the caller takes its display down.
+	BeforeSummary func()
 
 	FS    FS                // nil: the real file systems
 	Sim   map[int]sim.Drive // tests only: ROOT index -> a simulated disk under it
@@ -133,6 +137,13 @@ type Scan struct {
 	whole      *studyWhole
 	abandoned  atomic.Bool // a second Ctrl-C: reads in flight are no longer waited for
 	hooked     atomic.Bool // the test hook has run
+
+	// The display's (snapshot.go).
+	meter    *rate.Meter // bytes read, all disks
+	peak     status.Peak
+	activeMu sync.Mutex
+	active   map[*reading]struct{} // files being read now
+	finished atomic.Bool           // the reading is over
 }
 
 // counters are the scan's running totals.

@@ -134,9 +134,15 @@ func StatusLine(s copier.Snapshot) string {
 	if s.BytesTotal > 0 {
 		frac = float64(s.BytesDone+s.BytesFailed) / float64(s.BytesTotal)
 	}
+	r := renderer{s: s}
 	speed := "starting"
 	if s.RateOK {
-		speed = Rate(s.Rate) + " now  " + Rate(s.Avg) + " avg"
+		speed = r.rate(s.Rate) + " now  " + r.rate(s.Avg) + " avg"
+	}
+	if s.Unit == "entries" {
+		parts := []string{"qclone " + modeName(s.Mode) + " " + Clock(s.Now.Sub(s.Start)), Count(s.FilesDone) + " entries", speed}
+		parts = append(parts, s.Extra...)
+		return strings.Join(append(parts, Count(s.Errors)+" errors"), "  ")
 	}
 	parts := []string{
 		"qclone " + Clock(s.Now.Sub(s.Start)),
@@ -162,6 +168,7 @@ func StatusLine(s copier.Snapshot) string {
 			parts = append(parts, Count(s.SkippedRanges)+" skipped")
 		}
 	}
+	parts = append(parts, s.Extra...)
 	if s.Scanning {
 		parts = append(parts, "scanning")
 	} else if s.Avg > 0 && !s.Done {

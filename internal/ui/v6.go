@@ -16,6 +16,9 @@ import (
 func (r *renderer) spinner() []*line {
 	s := r.s
 	l := r.nl().add(bcyan, " PHASE  ").add(bold, s.Phase)
+	if s.Mode != "" { // a scan: its stalls and deferred files are in its own lines
+		return []*line{l}
+	}
 	if s.SkippedRanges == 0 {
 		l.add(gray, "   nothing skipped")
 	} else {

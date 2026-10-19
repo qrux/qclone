@@ -10,6 +10,7 @@ import (
 	"qclone/internal/extent"
 	"qclone/internal/rate"
 	"qclone/internal/sim"
+	"qclone/internal/status"
 )
 
 // A file's state.
@@ -89,13 +90,12 @@ type group struct {
 	stalls, deferred, fragmented atomic.Int64
 	problem                      atomic.Value // string: why the disk is in the problem state
 	meter                        *rate.Meter
-	devFirst                     devstat.Stats
-	haveFirst                    bool
-	walked                       atomic.Bool  // its walk has stopped
-	walkComplete                 atomic.Bool  // its walk got to the end
-	sweeping                     atomic.Bool  // a spinning disk's reads have begun: its totals are known
-	openCap                      int          // N, the open-files cap (an SSD's)
-	pending                      atomic.Int64 // files pushed to the dispatcher and not yet done with
+	watch                        *status.Watcher // its counters, for the display
+	walked                       atomic.Bool     // its walk has stopped
+	walkComplete                 atomic.Bool     // its walk got to the end
+	sweeping                     atomic.Bool     // a spinning disk's reads have begun: its totals are known
+	openCap                      int             // N, the open-files cap (an SSD's)
+	pending                      atomic.Int64    // files pushed to the dispatcher and not yet done with
 	capWhy                       string
 }
 

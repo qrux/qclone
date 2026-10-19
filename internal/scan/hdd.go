@@ -13,6 +13,7 @@ import (
 
 	"qclone/internal/dispatch"
 	"qclone/internal/nocache"
+	"qclone/internal/rate"
 )
 
 // A spinning source (5.7): reads of 1 MiB, three in flight, adjacent, in disk
@@ -36,6 +37,9 @@ type reading struct {
 	deferred atomic.Bool
 	short    atomic.Bool // a read came up short: the file changed
 	closed   bool        // settled (under mu): no more reads of it
+	started  time.Time   // the display's: when its first read went out
+	meter    *rate.Meter // its bytes read, for the display
+	read     atomic.Int64
 }
 
 // open opens the file to read (5.2.6) and checks it's the one the walk saw.
@@ -174,6 +178,7 @@ func (s *Scan) readHDD(ctx context.Context, g *group, files []*fileRec) {
 			f := todo[next]
 			next++
 			cur = &reading{f: f, st: s.newStream(f)}
+			s.activeAdd(cur)
 		}
 		return job{}, false
 	}
@@ -233,6 +238,7 @@ func (s *Scan) readHDD(ctx context.Context, g *group, files []*fileRec) {
 		if r.fh != nil {
 			r.fh.Close()
 		}
+		s.activeDel(r)
 	}
 	var wg sync.WaitGroup
 	for i := 0; i < hddReaders; i++ {
@@ -286,9 +292,7 @@ func (s *Scan) readHDD(ctx context.Context, g *group, files []*fileRec) {
 				case n < j.n:
 					r.short.Store(true)
 				case !r.deferred.Load():
-					g.bytesRead.Add(int64(n))
-					s.c.bytesRead.Add(int64(n))
-					g.meter.Add(int64(n), time.Now())
+					s.counted(g, r, n)
 					r.st.deliver(j.off, b[:n])
 				}
 				settle(r)
@@ -311,6 +315,8 @@ func (s *Scan) readHDD(ctx context.Context, g *group, files []*fileRec) {
 // readPatiently reads one file start to end, one read at a time.
 func (s *Scan) readPatiently(ctx context.Context, g *group, f *fileRec) {
 	r := &reading{f: f, st: s.newStream(f)}
+	s.activeAdd(r)
+	defer s.activeDel(r)
 	fh, err := s.openRead(f)
 	if err != nil {
 		if errors.Is(err, errChanged) {
@@ -341,9 +347,7 @@ func (s *Scan) readPatiently(ctx context.Context, g *group, f *fileRec) {
 			r.short.Store(true)
 			break
 		}
-		g.bytesRead.Add(int64(k))
-		s.c.bytesRead.Add(int64(k))
-		g.meter.Add(int64(k), time.Now())
+		s.counted(g, r, k)
 		r.st.deliver(off, b)
 		off += int64(k)
 	}

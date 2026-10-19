@@ -85,6 +85,7 @@ func Prepare(opt Options) (*Scan, error) {
 	if r := s.createOutputs(); r != nil {
 		return nil, r
 	}
+	s.ready()
 	return s, nil
 }
 

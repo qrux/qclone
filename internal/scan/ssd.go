@@ -37,6 +37,7 @@ type ssdCaller struct {
 func (c ssdCaller) Start(d *dispatch.File) []dispatch.Span {
 	sf := ssdOf(d)
 	sf.refs.Store(1) // the dispatcher's own reference, until its last region is handed out
+	c.s.activeAdd(&sf.reading)
 	return []dispatch.Span{{Off: 0, Len: sf.f.m.size}}
 }
 
@@ -52,6 +53,7 @@ func (c ssdCaller) Release(d *dispatch.File) {
 		return
 	}
 	defer c.g.pending.Add(-1)
+	defer c.s.activeDel(&sf.reading)
 	s := c.s
 	if sf.fh != nil {
 		defer sf.fh.Close()
@@ -149,9 +151,7 @@ func (c ssdCaller) Read(ctx context.Context, j dispatch.Job, _ *[]byte, id int) 
 	if sf.short.Load() {
 		return n, true
 	}
-	c.g.bytesRead.Add(int64(n))
-	s.c.bytesRead.Add(int64(n))
-	c.g.meter.Add(int64(n), time.Now())
+	s.counted(c.g, &sf.reading, n)
 	sf.f.dp.AddDone(int64(n))
 	sf.st.deliver(j.Off, b)
 	return n, true

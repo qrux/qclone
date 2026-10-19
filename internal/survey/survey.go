@@ -70,13 +70,12 @@ func count(bs []Bucket, v int64) {
 }
 
 // Run surveys everything under root, in the order layout gives. progress,
-// if set, is called now and then with the files done.
-func Run(ctx context.Context, root string, layout plan.Layout, progress func(files int64)) (*Report, error) {
+// if set, is called after each file with the files and bytes done so far.
+func Run(ctx context.Context, root string, layout plan.Layout, progress func(files, bytes int64)) (*Report, error) {
 	r := &Report{Layout: layout, PerFile: perFileBuckets(), Gaps: gapBuckets()}
 	p := &plan.Plan{Roots: []plan.Root{{Arg: root, Src: root, Dst: root, Contents: true, Kind: plan.Dir}}, Dst: root}
 	t0 := time.Now()
 	var inS []extent.Extent // every extent, files in S order, each file's in file order
-	last := time.Now()
 	err := plan.Walk(ctx, p, layout.Sort(), func(en plan.Entry) bool {
 		if en.Err != nil {
 			r.Errors++
@@ -107,9 +106,8 @@ func Run(ctx context.Context, root string, layout plan.Layout, progress func(fil
 				inS = append(inS, es...)
 			}
 		}
-		if progress != nil && time.Since(last) > 10*time.Second {
-			last = time.Now()
-			progress(r.Files)
+		if progress != nil && m.IsRegular() {
+			progress(r.Files, r.Bytes)
 		}
 		return m.IsDir() || m&fs.ModeSymlink == 0
 	})

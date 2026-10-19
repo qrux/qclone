@@ -10,6 +10,7 @@ import (
 	"qclone/internal/errlog"
 	"qclone/internal/exit"
 	"qclone/internal/rate"
+	"qclone/internal/status"
 )
 
 // newErrLog is the scan's error file: copy mode's convention (5.18.1),
@@ -88,30 +89,11 @@ type Result struct {
 // file), and shows the summary on the terminal. A Ctrl-C (Stop) or the
 // memory budget ends it early, with everything written marked partial.
 func (s *Scan) Run(parent context.Context) Result {
-	s.started = time.Now()
 	debug.SetMemoryLimit(s.budget + minBeside)
 	noMaterialize() // dataless files: not downloaded by reading (5.2.7); skipped anyway
 	ctx, cancel := context.WithCancel(parent)
 	s.cancel = cancel
 	defer cancel()
-	switch s.opt.Mode {
-	case Full:
-		s.idx = newIndex()
-	case Study:
-		s.initStudy()
-	}
-	for _, g := range s.groups {
-		g.meter = rate.New(s.started)
-		if !g.hdd {
-			s.newDispatcher(g)
-		}
-		if g.src != nil {
-			if st, err := g.src.Stats(); err == nil {
-				g.devFirst, g.haveFirst = st, true
-			}
-		}
-	}
-	disp := s.startDisplay()
 	ctlDone := s.control()
 	s.read(ctx)
 	ctlDone()
@@ -119,7 +101,6 @@ func (s *Scan) Run(parent context.Context) Result {
 		panic("a test hook's panic")
 	}
 	s.readEnd = time.Now()
-	disp.stop()
 	return s.finish()
 }
 
@@ -328,7 +309,10 @@ func (s *Scan) control() func() {
 			case now := <-t.C:
 				if now.Sub(polled) >= time.Second { // the disks' own counters (5.7.2)
 					polled = now
-					s.pollDisks()
+					s.pollDisks(now)
+					if r, ok := s.meter.Rate(now); ok {
+						s.peak.See(r)
+					}
 				}
 				for _, g := range s.groups {
 					if g.d != nil {
@@ -355,4 +339,27 @@ func (s *Scan) nearEnd(g *group, now time.Time) bool {
 	left := g.bytesFound.Load() - g.bytesRead.Load()
 	r, ok := g.meter.Rate(now)
 	return ok && float64(left) < r*10
+}
+
+// ready makes what the run and the display need, at the end of Prepare: the
+// index, the meters, the dispatchers, the disks' watchers.
+func (s *Scan) ready() {
+	s.started = time.Now()
+	s.meter = rate.New(s.started)
+	s.active = map[*reading]struct{}{}
+	switch s.opt.Mode {
+	case Full:
+		s.idx = newIndex()
+	case Study:
+		s.initStudy()
+	}
+	for _, g := range s.groups {
+		g.meter = rate.New(s.started)
+		if !g.hdd {
+			s.newDispatcher(g)
+		}
+		if g.src != nil {
+			g.watch = status.NewWatcher("source", g.src)
+		}
+	}
 }

@@ -38,14 +38,14 @@ func runScan(t *os.File, mode string, f *flags, rd *reading, pos, args []string,
 	if testHook == "panic" {
 		hooks = &scan.Hooks{Panic: true}
 	}
-	color := t != nil && !f.noColor && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+	var disp *display
 	s, err := scan.Prepare(scan.Options{
 		Roots: pos, Mode: m, DupLog: f.duplog, MaskStats: f.maskStats, Errors: f.errors,
 		Args: args, Started: started, Version: versionString(),
 		CrossMounts: f.crossMounts, IgnoreNoatime: f.ignoreNoatime, Cached: f.cached, MediumSrc: f.mediumSrc,
 		Readers: rd.readers, SlowLane: rd.slowLane, Queue: rd.queue, SlowFixed: rd.slowFixed,
 		NoLanes: f.noLanes, Fixed: f.fixed, Tuner: rd.tuner, Chunk: rd.chunk, Buffer: rd.buffer,
-		Term: term, Plain: f.plain, Color: color, Hooks: hooks,
+		Term: term, Hooks: hooks, BeforeSummary: func() { disp.stop() },
 	})
 	if err != nil {
 		if r, ok := err.(*exit.Refusal); ok {
@@ -55,8 +55,10 @@ func runScan(t *os.File, mode string, f *flags, rd *reading, pos, args []string,
 	}
 	// A panic: the trace to the error file, which is kept; the dup log is
 	// left as it is, empty, since the scan's state can't be trusted (5.18.8).
+	disp = startDisplay(t, f, pos, started, s.Snapshot)
 	defer func() {
 		if r := recover(); r != nil {
+			disp.restore()
 			s.LogPanic(fmt.Errorf("%v\n%s", r, debug.Stack()))
 			say(term, "qclone: stopped by an internal error; details in the error file (exit %d)\n", exit.Internal)
 			code = exit.Internal
@@ -85,6 +87,7 @@ func runScan(t *os.File, mode string, f *flags, rd *reading, pos, args []string,
 				case 2:
 					s.Abandon()
 				default:
+					disp.restore()
 					os.Exit(exit.Stopped)
 				}
 			}

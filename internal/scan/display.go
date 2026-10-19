@@ -12,111 +12,13 @@ import (
 
 func numCPU() int { return runtime.GOMAXPROCS(0) }
 
-// display is the running status on the terminal (5.17.3): a block redrawn
-// in place once a second, or with --plain a line every 10 seconds. It shows
-// counts, never a file's name. With no terminal it does nothing.
-type display struct {
-	s     *Scan
-	quit  chan struct{}
-	done  chan struct{}
-	lines int
-}
-
-func (s *Scan) startDisplay() *display {
-	d := &display{s: s, quit: make(chan struct{}), done: make(chan struct{})}
-	if s.opt.Term == nil {
-		close(d.done)
-		return d
-	}
-	go d.run()
-	return d
-}
-
-func (d *display) run() {
-	defer close(d.done)
-	every := time.Second
-	if d.s.opt.Plain {
-		every = 10 * time.Second
-	}
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-d.quit:
-			d.erase()
-			return
-		case <-t.C:
-			d.draw()
-		}
-	}
-}
-
-func (d *display) stop() {
-	select {
-	case <-d.quit:
-	default:
-		close(d.quit)
-	}
-	<-d.done
-}
-
-func (d *display) erase() {
-	w := d.s.opt.Term
-	if d.s.opt.Plain || d.lines == 0 {
-		return
-	}
-	fmt.Fprintf(w, "\x1b[%dA", d.lines)
-	for i := 0; i < d.lines; i++ {
-		fmt.Fprint(w, "\x1b[2K\n")
-	}
-	fmt.Fprintf(w, "\x1b[%dA", d.lines)
-	d.lines = 0
-}
-
-func (d *display) draw() {
-	s := d.s
-	w := s.opt.Term
-	ls := s.statusLines()
-	if s.opt.Plain {
-		fmt.Fprintln(w, strings.Join(ls, "; "))
-		return
-	}
-	if d.lines > 0 {
-		fmt.Fprintf(w, "\x1b[%dA", d.lines)
-	}
-	for _, l := range ls {
-		fmt.Fprintf(w, "\x1b[2K%s\n", s.bold(l))
-	}
-	for i := len(ls); i < d.lines; i++ {
-		fmt.Fprint(w, "\x1b[2K\n")
-	}
-	if d.lines > len(ls) {
-		fmt.Fprintf(w, "\x1b[%dA", d.lines-len(ls))
-	}
-	d.lines = len(ls)
-}
-
-func (s *Scan) bold(l string) string {
-	if !s.opt.Color {
-		return l
-	}
-	if i := strings.IndexByte(l, ':'); i > 0 {
-		return "\x1b[1m" + l[:i] + "\x1b[0m" + l[i:]
-	}
-	return l
-}
-
-// pollDisks puts a disk whose own error counters moved in the problem state
-// (5.7.2).
-func (s *Scan) pollDisks() {
+// pollDisks samples each disk's counters, for the display, and puts a disk
+// whose own error or retry counters moved in the problem state (5.7.2).
+func (s *Scan) pollDisks(now time.Time) {
 	for _, g := range s.groups {
-		if g.src == nil || !g.haveFirst {
-			continue
-		}
-		if st, err := g.src.Stats(); err == nil {
-			if e := (st.ReadErrors - g.devFirst.ReadErrors) + (st.ReadRetries - g.devFirst.ReadRetries); e > 0 {
-				g.trouble(fmt.Sprintf("%s counted %d errors and retries", g.name, e))
-			}
+		if g.watch != nil && g.watch.Poll(now, false) {
+			v := g.watch.View()
+			g.trouble(fmt.Sprintf("%s counted %d errors and %d retries", g.name, v.Errors, v.Retries))
 		}
 	}
 }
@@ -126,54 +28,6 @@ func profileWord(g *group) string {
 		return "hdd"
 	}
 	return "ssd"
-}
-
-// statusLines is the block: each disk group, then the whole scan.
-func (s *Scan) statusLines() []string {
-	now := time.Now()
-	var ls []string
-	for _, g := range s.groups {
-		found := "found"
-		if !g.walked.Load() {
-			found = "found so far"
-		}
-		l := fmt.Sprintf("disk %d (%s, %s): %s of %s files, %s of %s read (%s)", g.n, profileWord(g), g.name,
-			ui.Count(g.filesRead.Load()), ui.Count(g.filesFound.Load()), ui.Bytes(g.bytesRead.Load()), ui.Bytes(g.bytesFound.Load()), found)
-		if r, ok := g.meter.Rate(now); ok {
-			l += ", " + ui.Rate(r)
-		}
-		if g.d != nil {
-			st := g.d.Stats(now)
-			l += fmt.Sprintf("; W %d R %d Q %d", st.Tuner.Readers, st.SlowLane, st.Queue)
-			if st.Quarantined > 0 {
-				l += fmt.Sprintf("; %s regions slow", ui.Count(int64(st.Quarantined)))
-			}
-			l += "; hold " + ui.Bytes(s.held.Load())
-		} else {
-			l += fmt.Sprintf("; stalls %s, deferred %s", ui.Count(g.stalls.Load()), ui.Count(g.deferred.Load()))
-			if g.sweeping.Load() && s.opt.Mode == Full {
-				// The walk is done, so the total is known: the index's
-				// estimate against the budget (5.13.9), from about 74,800
-				// bytes a chunk down to every chunk at the minimum.
-				b := g.bytesFound.Load()
-				l += fmt.Sprintf("; index estimate %s-%s for %s; budget %s",
-					ui.Bytes(b/74_800*48), ui.Bytes(b/16_384*48), ui.Bytes(b), ui.Bytes(s.budget))
-			}
-		}
-		if p := g.problemNow(); p != "" {
-			l += "; problem: " + p
-		}
-		ls = append(ls, l)
-	}
-	all := fmt.Sprintf("%s: %s files done", s.verb, ui.Count(s.c.applied.Load()))
-	if s.idx != nil {
-		all += fmt.Sprintf(", %s chunks (%s distinct)", ui.Count(s.c.chunks.Load()), ui.Count(s.idx.distinct.Load()))
-	}
-	all += fmt.Sprintf("; memory %s of %s", ui.Bytes(s.memNow()+s.held.Load()), ui.Bytes(s.budget))
-	if r := s.stopped(); r != "" {
-		all += "; stopping"
-	}
-	return append(ls, all)
 }
 
 // say writes a line on the terminal.

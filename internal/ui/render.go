@@ -42,8 +42,12 @@ func Render(f Frame, s copier.Snapshot, h *History) []string {
 	r := &renderer{f: f, s: s, h: h, W: W}
 
 	top := append(r.header(), r.total()...)
+	top = append(top, r.extra()...)
 	tun := r.tuner()
-	if s.Phase != "" {
+	switch {
+	case s.Mode == "remove" || s.Mode == "survey":
+		tun = nil // no file data is read
+	case s.Phase != "":
 		tun = r.spinner() // a spinning source: v5's lanes don't run
 	}
 	tun = append(tun, r.v6()...)
@@ -60,6 +64,9 @@ func Render(f Frame, s copier.Snapshot, h *History) []string {
 	// one; only a terminal too small for that shrinks the chart.
 	H := f.H
 	fixed := len(top) + 1 + 1 + 1 + len(tun) + 1 + len(disks) + 1 + 1 + nActive + 1 + len(errs) + 1
+	if len(tun) == 0 {
+		fixed--
+	}
 	tall := H - fixed - 1 // the chart's rows and the readers strip's
 	most := tall + max(nActive-1, 0)
 	if h != nil {
@@ -86,8 +93,10 @@ func Render(f Frame, s copier.Snapshot, h *History) []string {
 		add(r.chart(chartRows, readerRows)...)
 	}
 	blank()
-	add(tun...)
-	blank()
+	if len(tun) > 0 {
+		add(tun...)
+		blank()
+	}
 	add(disks...)
 	blank()
 	room := H - len(out) - 1 - len(errs) - 1
@@ -150,6 +159,9 @@ func (r *renderer) header() []*line {
 		l.add(bred, " rescue")
 	}
 	l.add(plain, "  ")
+	if s.Mode != "" {
+		return r.modeHeader(l)
+	}
 	src := ""
 	if len(r.f.Sources) == 1 {
 		src = r.f.Sources[0]
@@ -183,8 +195,71 @@ func (r *renderer) header() []*line {
 	return []*line{l, rule}
 }
 
+// modeHeader is the header of a mode that walks folders without copying:
+// what it is, then its folder (or how many).
+func (r *renderer) modeHeader(l *line) []*line {
+	s := r.s
+	l.add(bold, modeName(s.Mode)).add(plain, "  ")
+	state := "elapsed " + Clock(s.Now.Sub(s.Start))
+	st := plain
+	switch {
+	case s.Canceled:
+		state, st = "STOPPED after "+Clock(s.Now.Sub(s.Start)), byellow
+	case s.Done:
+		state, st = "DONE in "+Clock(s.Now.Sub(s.Start)), bgreen
+	}
+	what := fmt.Sprintf("%d folders", len(r.f.Sources))
+	if len(r.f.Sources) == 1 {
+		what = r.f.Sources[0]
+	}
+	l.add(bold, TruncLeft(Clean(what), max(r.W-l.w-len(state)-2, 8)))
+	l.right(st, state, r.W)
+	return []*line{l, r.nl().add(gray, strings.Repeat("=", r.W))}
+}
+
+func modeName(m string) string {
+	switch m {
+	case "files-only":
+		return "scan, files only"
+	case "study":
+		return "mask study"
+	case "remove":
+		return "remove-revfs-xattrs"
+	}
+	return m
+}
+
+// extra is the mode's own lines, under the totals: the first labeled.
+func (r *renderer) extra() []*line {
+	s := r.s
+	var out []*line
+	label := map[string]string{"scan": " SCAN   ", "files-only": " SCAN   ", "study": " STUDY  ", "remove": " XATTRS ", "survey": " SURVEY "}[s.Mode]
+	for i, e := range s.Extra {
+		l := r.nl()
+		if i == 0 {
+			l.add(bcyan, label)
+		} else {
+			l.pad(labelW)
+		}
+		l.add(plain, TruncRight(Clean(e), max(r.W-labelW, 8)))
+		out = append(out, l)
+	}
+	return out
+}
+
+// rate is a rate in the snapshot's unit.
+func (r *renderer) rate(v float64) string {
+	if r.s.Unit == "entries" {
+		return Count(int64(v+0.5)) + " entries/s"
+	}
+	return Rate(v)
+}
+
 func (r *renderer) total() []*line {
 	s := r.s
+	if s.Unit == "entries" {
+		return r.totalEntries()
+	}
 	frac := 0.0
 	switch {
 	case s.BytesTotal > 0:
@@ -220,20 +295,32 @@ func (r *renderer) total() []*line {
 	st.add(bold, Bytes(s.BytesDone)).add(plain, " of ").add(plain, Bytes(s.BytesTotal))
 	st.add(gray, "   ").add(bold, Count(s.FilesDone)).add(plain, " of ").add(plain, Count(s.FilesTotal)+" files")
 	if s.FilesSkipped > 0 {
-		st.add(gray, "   ").add(plain, Count(s.FilesSkipped)+" unchanged")
+		skipped := " unchanged"
+		if s.Mode != "" {
+			skipped = " unique sizes, not read"
+		}
+		st.add(gray, "   ").add(plain, Count(s.FilesSkipped)+skipped)
 		if s.BytesSkipped > 0 {
 			st.add(gray, " ("+Bytes(s.BytesSkipped)+")")
 		}
 	}
 	if s.FilesFailed > 0 {
-		st.add(gray, "   ").add(bred, Count(s.FilesFailed)+" failed")
+		failed := " failed"
+		if s.Mode != "" {
+			failed = " unreadable or changed"
+		}
+		st.add(gray, "   ").add(bred, Count(s.FilesFailed)+failed)
 	}
 	if s.Links > 0 {
 		st.add(gray, "   ").add(plain, Count(s.Links)+" links")
 	}
 
 	if s.Scanning {
-		st.add(gray, "   ").add(yellow, "scanning...")
+		walking := "scanning..."
+		if s.Mode != "" {
+			walking = "walking..."
+		}
+		st.add(gray, "   ").add(yellow, walking)
 	}
 	out := []*line{l, st}
 	// Rescue news gets its own line so it is never clipped off the end.
@@ -258,6 +345,30 @@ func (r *renderer) total() []*line {
 	return out
 }
 
+// totalEntries is the totals of a mode that counts entries, not bytes: how
+// many it has done of how many there are, once the walk has found them all.
+func (r *renderer) totalEntries() []*line {
+	s := r.s
+	frac := 0.0
+	switch {
+	case s.Done && !s.Canceled:
+		frac = 1
+	case !s.Scanning && s.FilesTotal > 0:
+		frac = float64(s.FilesDone) / float64(s.FilesTotal)
+	}
+	l := r.nl().add(bcyan, " TOTAL  ")
+	bar(l, r.W-labelW-10, frac, bgreen, "#")
+	l.add(bold, fmt.Sprintf("  %6s", Percent(frac)))
+	st := r.nl().pad(labelW).add(bold, Count(s.FilesDone)).add(plain, " entries")
+	if !s.Scanning && s.FilesTotal > 0 {
+		st.add(plain, " of "+Count(s.FilesTotal))
+	}
+	if s.Scanning && !s.Done {
+		st.add(gray, "   ").add(yellow, "walking...")
+	}
+	return []*line{l, st}
+}
+
 func (r *renderer) chartCols() int { return r.W - labelW - 1 }
 
 func (r *renderer) speedHeader() *line {
@@ -268,22 +379,26 @@ func (r *renderer) speedHeader() *line {
 	case !s.RateOK && s.Done && s.BadRanges > 0:
 		l.add(byellow, "nothing new could be read")
 	case !s.RateOK && s.Done:
-		l.add(plain, "nothing to copy")
+		if s.Mode != "" {
+			l.add(plain, "nothing read")
+		} else {
+			l.add(plain, "nothing to copy")
+		}
 	case s.Done:
-		l.add(bold, Rate(s.Avg)).add(plain, " avg")
+		l.add(bold, r.rate(s.Avg)).add(plain, " avg")
 		if s.Peak > 0 {
-			l.add(gray, "   ").add(plain, Rate(s.Peak)+" peak")
+			l.add(gray, "   ").add(plain, r.rate(s.Peak)+" peak")
 		}
 	case !s.RateOK:
 		l.add(byellow, "starting...")
 	default:
-		l.add(bgreen, Rate(s.Rate)).add(plain, " now")
+		l.add(bgreen, r.rate(s.Rate)).add(plain, " now")
 		if s.Idle > 5*time.Second && !s.Done {
 			l.add(yellow, " (no read finished for "+Ago(s.Idle)+")")
 		}
-		l.add(gray, "   ").add(bold, Rate(s.Avg)).add(plain, " avg")
+		l.add(gray, "   ").add(bold, r.rate(s.Avg)).add(plain, " avg")
 		if s.Peak > 0 {
-			l.add(gray, "   ").add(plain, Rate(s.Peak)+" peak")
+			l.add(gray, "   ").add(plain, r.rate(s.Peak)+" peak")
 		}
 	}
 	_, per, span := r.h.window(r.chartCols())
@@ -711,6 +826,8 @@ func (r *renderer) files(room int) []*line {
 	s := r.s
 	head := r.nl().add(bcyan, " FILES  ")
 	switch {
+	case len(s.Active) > 0 && s.Unit == "entries":
+		head.add(plain, "working on")
 	case len(s.Active) > 0:
 		head.add(plain, fmt.Sprintf("%s on %s", plural(s.Reading, "read"), plural(len(s.Active), "file")))
 		q := 0
@@ -731,6 +848,15 @@ func (r *renderer) files(room int) []*line {
 	}
 	out := []*line{head}
 	if room < 2 {
+		return out
+	}
+	if s.Unit == "entries" { // the entry in hand: no bytes, no bar
+		for i, a := range s.Active {
+			if i >= room-1 {
+				break
+			}
+			out = append(out, r.nl().add(plain, "  "+FitPath(Clean(a.Show), r.W-2)))
+		}
 		return out
 	}
 	n := len(s.Active)
@@ -825,5 +951,14 @@ func (r *renderer) footer() *line {
 	if r.s.Done {
 		return l
 	}
-	return l.add(gray, TruncRight(" Ctrl-C stops cleanly (reads in flight finish, partial files are removed); twice quits now", r.W))
+	text := " Ctrl-C stops cleanly (reads in flight finish, partial files are removed); twice quits now"
+	switch r.s.Mode {
+	case "scan", "files-only", "study":
+		text = " Ctrl-C stops cleanly and writes what was counted, marked partial; twice stops waiting for reads; three times quits now"
+	case "remove":
+		text = " Ctrl-C stops after the entry in hand; what was removed stays removed, and a rerun finishes"
+	case "survey":
+		text = " Ctrl-C stops"
+	}
+	return l.add(gray, TruncRight(text, r.W))
 }

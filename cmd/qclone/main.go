@@ -375,7 +375,7 @@ func run(args []string) (code int) {
 	}
 	switch mode {
 	case "survey":
-		return runSurvey(term, pos, f.layout)
+		return runSurvey(t, f, pos, f.layout)
 	case "scan", "mask-study":
 		return runScan(t, mode, f, rd, pos, args, started)
 	case "remove-revfs-xattrs":

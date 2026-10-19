@@ -22,8 +22,9 @@ func runRemove(t *os.File, f *flags, pos, args []string, started time.Time) (cod
 	if t != nil {
 		term = t
 	}
+	var disp *display
 	opt := cleanup.Options{Roots: pos, Apply: f.apply, CrossMounts: f.crossMounts, Errors: f.errors,
-		Args: args, Started: started, Term: term, Plain: f.plain, Panic: testHook == "panic"}
+		Args: args, Started: started, Term: term, Panic: testHook == "panic", BeforeReport: func() { disp.stop() }}
 	if removeHooks != nil {
 		removeHooks(&opt)
 	}
@@ -34,8 +35,10 @@ func runRemove(t *os.File, f *flags, pos, args []string, started time.Time) (cod
 		}
 		return refuse(term, exit.New(exit.Internal, "the run couldn't start"))
 	}
+	disp = startDisplay(t, f, pos, started, r.Snapshot)
 	defer func() {
 		if p := recover(); p != nil {
+			disp.restore()
 			r.LogPanic(fmt.Errorf("%v\n%s", p, debug.Stack()))
 			say(term, "qclone: stopped by an internal error; details in the error file (exit %d)\n", exit.Internal)
 			code = exit.Internal
