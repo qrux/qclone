@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qclone v7 Spec</title>
+<style>
+:root{
+  --bg:#fbfaf7; --surface:#ffffff; --ink:#1d1d1b; --muted:#5f5e5a; --rule:#dedbd2;
+  --accent:#1f5fa8; --accent-soft:#e3ecf7;
+  --ok:#2d7a3e; --ok-soft:#e2f1e5;
+  --warn:#9a6400; --warn-soft:#f7ecd7;
+  --bad:#b3261e; --bad-soft:#f8e1df;
+  --code-bg:#f2f0ea;
+  --fig-box:#ffffff; --fig-stroke:#8d8a80; --fig-text:#1d1d1b; --fig-muted:#6b6a64;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#16171a; --surface:#1d1f23; --ink:#e7e5df; --muted:#a3a19a; --rule:#33353b;
+    --accent:#7fb0ec; --accent-soft:#1f2c3d;
+    --ok:#7cc48b; --ok-soft:#1d3024;
+    --warn:#e0b25c; --warn-soft:#352a17;
+    --bad:#f08a80; --bad-soft:#3a1f1d;
+    --code-bg:#24262b;
+    --fig-box:#1d1f23; --fig-stroke:#6f6d67; --fig-text:#e7e5df; --fig-muted:#a3a19a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#16171a; --surface:#1d1f23; --ink:#e7e5df; --muted:#a3a19a; --rule:#33353b;
+  --accent:#7fb0ec; --accent-soft:#1f2c3d;
+  --ok:#7cc48b; --ok-soft:#1d3024;
+  --warn:#e0b25c; --warn-soft:#352a17;
+  --bad:#f08a80; --bad-soft:#3a1f1d;
+  --code-bg:#24262b;
+  --fig-box:#1d1f23; --fig-stroke:#6f6d67; --fig-text:#e7e5df; --fig-muted:#a3a19a;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 8px}
+h2{font-size:1.35rem;margin:48px 0 12px;padding-top:12px;border-top:1px solid var(--rule)}
+h3{font-size:1.08rem;margin:28px 0 8px}
+h4{font-size:1rem;margin:22px 0 6px}
+td .tablewrap{margin:8px 0}
+p,li{max-width:72ch}
+a{color:var(--accent)}
+code{font:0.9em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code-bg);padding:1px 5px;border-radius:4px}
+pre{font:0.88em/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code-bg);padding:12px 14px;border-radius:8px;overflow-x:auto}
+.status{color:var(--muted);font-size:0.95rem}
+.status div{margin:2px 0}
+ol li,ul li{margin:6px 0}
+.tag{display:inline-block;font-size:0.72rem;font-weight:600;letter-spacing:.02em;padding:1px 7px;border-radius:999px;margin-right:6px;vertical-align:1px;white-space:nowrap}
+.d{background:var(--ok-soft);color:var(--ok)}
+.c{background:var(--accent-soft);color:var(--accent)}
+.o{background:var(--warn-soft);color:var(--warn)}
+.m{background:var(--bad-soft);color:var(--bad)}
+blockquote{margin:8px 0;padding:4px 14px;border-left:3px solid var(--rule);color:var(--muted)}
+.legend{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:10px 14px;margin:16px 0}
+.legend p{margin:4px 0}
+.tablewrap{overflow-x:auto;margin:12px 0;border:1px solid var(--rule);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:0.93rem}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{background:var(--surface);font-weight:600}
+tr:last-child td{border-bottom:none}
+figure{margin:20px 0;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:12px}
+figure svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:0.9rem;margin-top:8px}
+svg .box{fill:var(--fig-box);stroke:var(--fig-stroke);stroke-width:1.2}
+svg .box-ok{fill:var(--ok-soft);stroke:var(--ok);stroke-width:1.2}
+svg .box-acc{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.2}
+svg .box-warn{fill:var(--warn-soft);stroke:var(--warn);stroke-width:1.2}
+svg .box-bad{fill:var(--bad-soft);stroke:var(--bad);stroke-width:1.2}
+svg .line{stroke:var(--fig-stroke);stroke-width:1.4;fill:none}
+svg .arrow{stroke:var(--fig-stroke);stroke-width:1.6;fill:none}
+svg .arrow-acc{stroke:var(--accent);stroke-width:1.8;fill:none}
+svg .arrow-warn{stroke:var(--warn);stroke-width:1.8;fill:none;stroke-dasharray:5 4}
+svg .head{fill:var(--fig-stroke)}
+svg .head-acc{fill:var(--accent)}
+svg .head-warn{fill:var(--warn)}
+svg text{fill:var(--fig-text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+svg .t{font-size:13px}
+svg .tb{font-size:14px;font-weight:600}
+svg .tm{font-size:12px;fill:var(--fig-muted)}
+svg .ts{font-size:11px;fill:var(--fig-muted)}
+svg .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+svg .mono-bad{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;fill:var(--bad)}
+svg .mono-muted{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;fill:var(--fig-muted)}
+svg .term{fill:var(--code-bg);stroke:var(--rule)}
+svg .dot{fill:var(--accent)}
+svg .dot2{fill:var(--warn)}
+nav.toc{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:10px 16px;margin:20px 0}
+nav.toc ol{margin:6px 0;padding-left:22px}
+nav.toc li{margin:2px 0}
+</style>
+</head>
+<body>
+<main>
+
+<h1>qclone v7: a read-only duplication scanner</h1>
+<div class="status">
+  <div><strong>Status:</strong> draft · <strong>Revision:</strong> v7 · <strong>Date:</strong> October 18th, 2026 · <strong>Owner:</strong> Q</div>
+  <div><strong>Why v7, not v6.3:</strong> in this folder a point revision replaces the one before it (v6.2 superseded v6.1, and the two differ only in 5.11.1). This spec replaces nothing. It adds a new mode beside copying, with a new package (the content-defined chunker) and a new output file. v6.2 stays in force, unchanged, for everything qclone does when it copies. A new feature that leaves the old spec standing gets the next whole number.</div>
+  <div><strong>Builds on:</strong> the v6.2 as-built in the repo, <code>docs/built/qclone-v6.2-built.html</code>, and the code on <code>main</code> it describes (<code>~/proj/qrux/qclone</code>).</div>
+  <div><strong>Supersedes:</strong> nothing. <code>qclone-v6.2.html</code> still governs copying.</div>
+  <div><strong>Depends on:</strong> RevFS's chunker, <code>repos/revfs/src/chunker.c</code> and <code>include/revfs.h</code> in <code>~/jorp/revfs</code>, at mirror rev <code>e78fb8ee53c4e0a8ee85963d89eb5eac8ff44ba8</code> (2026-10-12). <code>chunker.c</code> there has SHA-256 <code>10bd5d18241d715e3a4ecd2b36d7a50bd77ee1ee5a54ca5a972bdedf54786e1a</code>.</div>
+  <div><strong>Mockup:</strong> none exists. Figure 2 (the report) is a sketch with made-up numbers.</div>
+  <div><strong>Source:</strong> Q's decisions of October 17th and 18th, 2026, given by voice and relayed to Claude in writing. Q's words are quoted where the relay quoted them; elsewhere the decision is stated as relayed.</div>
+</div>
+
+<div class="legend">
+  <p><span class="tag d">decided</span> Q decided it.</p>
+  <p><span class="tag c">Claude</span> Claude's default: Q delegated it or hasn't ruled on it. Build it, but it can change.</p>
+  <p><span class="tag o">open</span> Not settled. Listed again under <a href="#open">Open questions</a>.</p>
+  <p><span class="tag m">measure</span> Code measures this before building on it, and reports the number.</p>
+</div>
+
+<nav class="toc" aria-label="Contents">
+<ol>
+  <li><a href="#problem">Problem</a></li>
+  <li><a href="#goal">Goal</a></li>
+  <li><a href="#nongoals">Non-goals</a></li>
+  <li><a href="#terms">Terms</a></li>
+  <li><a href="#behavior">Behavior</a>
+    <ol>
+      <li><a href="#command">The command</a></li>
+      <li><a href="#readonly">Read-only: what the scanner never does</a></li>
+      <li><a href="#outputs">Where output may go</a></li>
+      <li><a href="#walk">The walk</a></li>
+      <li><a href="#order">Reading order</a></li>
+      <li><a href="#cdc">The chunker (RevFS's, exactly)</a></li>
+      <li><a href="#chunks">Chunk-level counts and the RevFS prediction</a></li>
+      <li><a href="#wholefile">Whole-file groups</a></li>
+      <li><a href="#filesonly">Files only (<code>--files-only</code>)</a></li>
+      <li><a href="#memory">Memory: the estimate, the budget and the spill</a></li>
+      <li><a href="#records">Existing hash records: read, never trusted</a></li>
+      <li><a href="#duplog">The dup log (<code>--duplog</code>)</a></li>
+      <li><a href="#report">The report</a></li>
+      <li><a href="#errors">Errors, changes and interruption</a></li>
+      <li><a href="#linux">Linux</a></li>
+    </ol>
+  </li>
+  <li><a href="#rules">Rules that cut across everything</a></li>
+  <li><a href="#flags">Flags</a></li>
+  <li><a href="#tests">Required tests</a></li>
+  <li><a href="#build">Build order and measurements first</a></li>
+  <li><a href="#open">Open questions</a></li>
+  <li><a href="#decisions">Decisions so far</a></li>
+</ol>
+</nav>
+
+<h2 id="problem">1. Problem</h2>
+<p>Q has terabytes spread over SSDs and spinning disks, copied and recopied over years, and no number for how much of it is the same data more than once. He wants that number before RevFS stores any of it, since RevFS stores each distinct chunk once and the duplication is what it would save.</p>
+<p>Two different numbers answer that. Whole-file duplication counts files whose bytes are identical. Chunk-level duplication counts the content-defined chunks RevFS would actually store, which also catches a file that is mostly the same as another (an edited video, a disk image a few blocks apart from its older copy). Q also wants to know <em>which</em> files are copied how many times, as a signal about his own habits: "The number of times I have a copy of a file is often a signal that I use."</p>
+<p>qclone already walks trees, reads spinning disks in disk order without thrashing, measures SSDs, bypasses the file cache, and keeps names out of its logs. It also writes into its sources (hash records and Finder tags), which a scanner must never do.</p>
+
+<h2 id="goal">2. Goal</h2>
+<ol>
+  <li><span class="tag d">decided</span> A scan of a file system tree that reports how much duplication there is, built into qclone. Q called qclone "an rclone replacement that's smarter about source and destination", and this is where the scanner belongs.</li>
+  <li><span class="tag d">decided</span> The scan is <strong>strictly read-only</strong>: Q said it MUST be. Nothing in the scanned tree changes: no data, no metadata qclone can avoid changing, no xattrs, no tags, no new files. <a href="#readonly">5.2</a> lists what that means and <a href="#tests">section 8</a> how it's proven.</li>
+  <li><span class="tag d">decided</span> One pass reports everything:
+    <ul>
+      <li>chunk-level duplication, with RevFS's own chunker settings, which predicts what RevFS would store;</li>
+      <li>whole-file duplicate groups;</li>
+      <li>what else falls out of the same pass cheaply. <span class="tag c">Claude</span> Kept modest: a size-bucket table, an extension table from a fixed list, and the largest duplicate groups by size and count (<a href="#report">5.13</a>).</li>
+    </ul>
+  </li>
+  <li><span class="tag d">decided</span> <code>--duplog PATH</code> (Q's name for it) writes a log for one scan with one entry per distinct file content: its size, how many copies, and every path where it appeared. Without the flag no such file is written.</li>
+  <li><span class="tag d">decided</span> Paths and names appear <strong>only</strong> in the <code>--duplog</code> file. qclone's existing rule holds: stdout, the status line and run logs carry totals and counts only. The error file follows qclone's existing convention (<a href="#errors">5.14</a>).</li>
+  <li><span class="tag d">decided</span> A spinning disk is read in disk order, as qclone's copy already does, so a scan of a spinning drive doesn't thrash. qclone's tuner, queue and <code>F_NOCACHE</code> behavior apply where they fit (<a href="#order">5.5</a>).</li>
+  <li><span class="tag d">decided</span> The spec states the performance facts: whole-file grouping can skip files whose size is unique; chunk-level counting must read every byte, and needs memory for its chunk index. It gives an estimate of that memory and a bound, so a multi-terabyte scan can't exhaust RAM (<a href="#memory">5.10</a>).</li>
+</ol>
+
+<h2 id="nongoals">3. Non-goals</h2>
+<ol>
+  <li>RevFS's own live copy count (how many copies a RevFS store holds of something). That's a separate RevFS item.</li>
+  <li>Any action on what the scan finds: deleting, hard-linking, cloning, moving or deduplicating anything. The scanner only reports.</li>
+  <li>Cloud remotes, as in v5 and v6.</li>
+  <li>History across scans: comparing one scan with another, or keeping a database of scans. Each scan stands alone, and so does its dup log.</li>
+  <li>Writing any hash anywhere. That includes the dup log, until the keyed sameness hash exists (<a href="#duplog">5.12</a>).</li>
+  <li>Signing, Touch ID, the Secure Enclave and <code>qclone-sign</code>. The scanner never starts them.</li>
+  <li>Checking signatures on existing hash records.</li>
+  <li>Extended attributes and resource forks as content. The scanner counts a file's data fork only.</li>
+</ol>
+
+<h2 id="terms">4. Terms</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Term</th><th>Meaning in this spec</th></tr></thead>
+<tbody>
+<tr><td>Scanned tree</td><td>Everything under a root given to <code>--scan</code>, on that root's file system (unless <code>--cross-mounts</code>), not following symlinks.</td></tr>
+<tr><td>File</td><td>A regular file, identified by its device and inode. Two paths that are hard links to one inode are one file.</td></tr>
+<tr><td>Content</td><td>A file's data-fork bytes. Two files have the same content when their bytes are identical.</td></tr>
+<tr><td>Copies</td><td>The number of files (distinct inodes) with one content.</td></tr>
+<tr><td>Chunk</td><td>A piece of a file cut by RevFS's content-defined chunker (<a href="#cdc">5.6</a>): 16 KiB to 256 KiB, about 80 KB on average, except that a file's last chunk (and a file under 16 KiB) can be shorter.</td></tr>
+<tr><td>Chunk hash</td><td>Unkeyed BLAKE3-256 of a chunk's bytes, as RevFS's <code>rv_hash_bytes</code> computes its logical chunk id. Held in memory only.</td></tr>
+<tr><td>Content id</td><td>The scanner's in-memory name for a file's content, derived from its chunk list (<a href="#wholefile">5.8</a>). Never written anywhere.</td></tr>
+<tr><td>Distinct</td><td>Counted once however many times it occurs.</td></tr>
+<tr><td>Spill</td><td>Encrypted temporary files outside every scanned tree that hold index records when RAM can't (<a href="#memory">5.10</a>).</td></tr>
+<tr><td>Profile</td><td>ssd or hdd, per disk, decided as in v6.2 5.1.</td></tr>
+<tr><td>Sameness hash</td><td>The keyed, owner-scoped BLAKE3 hash Q decided on October 18th that qclone will get. Its key hierarchy isn't designed yet. This spec doesn't use it.</td></tr>
+</tbody></table></div>
+
+<h2 id="behavior">5. Behavior</h2>
+
+<h3 id="command">5.1 The command</h3>
+<ol>
+  <li><span class="tag c">Claude</span> A new mode, in the shape of <code>--survey</code>: <code>qclone --scan [flags] ROOT [ROOT...]</code>. The flag name is open. Like <code>--survey</code>, it returns before any copy machinery is built, and it never calls <code>startSigner</code>.</li>
+  <li><span class="tag c">Claude</span> Each ROOT must be a directory. A ROOT that is itself a symlink to a directory is followed (it's what the user typed); nothing under it is. Every ROOT is made absolute (not symlink-resolved) for the dup log.</li>
+  <li><span class="tag c">Claude</span> Two ROOTs where one is inside the other, compared by identity (<code>os.SameFile</code> on each ancestor, as <code>plan.checkInside</code> does), are refused with exit 2, since the inner tree would be counted twice.</li>
+  <li><span class="tag c">Claude</span> Several ROOTs are scanned one after another, in argument order, into one set of counts. Duplication across them is counted like duplication within one. Whether ROOTs on different disks should be read at the same time is open.</li>
+  <li><span class="tag c">Claude</span> Flags that only mean something when copying are refused in scan mode, with exit 2: <code>--rescue</code>, <code>--verify</code>, <code>--no-sign</code>, <code>--layout</code>, <code>--order</code>, <code>--medium-dst</code>, <code>--no-erc</code>, <code>--no-lanes</code>, <code>--slow-lane</code>, <code>--queue</code>, <code>--simulate</code> (the tests drive the simulated disk directly, <a href="#tests">8.9</a>), <code>--survey</code>, <code>--sign-bench</code>, <code>--mtime-probe</code>. Reason: nothing on the command line should suggest a scan writes.</li>
+  <li><span class="tag c">Claude</span> Flags that carry over with the same meaning: <code>--errors</code>, <code>--cached</code>, <code>--medium-src</code>, <code>--readers</code>/<code>-j</code>, <code>--max-readers</code>, <code>--fixed</code>, <code>--chunk</code>, <code>--buffer</code>, <code>--scratch</code>, <code>--plain</code>, <code>--no-color</code>. New: <code>--duplog</code>, <code>--files-only</code>, <code>--cross-mounts</code> (<a href="#flags">section 7</a>).</li>
+  <li><span class="tag c">Claude</span> Exit status, as qclone's: 0 done, 1 done with errors (some files couldn't be read or changed while read), 2 bad arguments or a refusal at start, 130 stopped.</li>
+</ol>
+
+<h3 id="readonly">5.2 Read-only: what the scanner never does</h3>
+<p>Every item here is a requirement on the scan code path and is checked by the tests in <a href="#tests">section 8</a>.</p>
+<ol>
+  <li><span class="tag d">decided</span> Files are opened for reading only. Inside a scanned tree the scanner never opens anything for writing, and never truncates, renames, unlinks, creates, links, chmods, chowns, sets times (<code>utimes</code>, <code>futimes</code>, <code>Chtimes</code>), sets flags (<code>chflags</code>), or makes a directory.</li>
+  <li><span class="tag d">decided</span> No xattr writes or removals, on anything, ever. In particular, the scanner writes none of the <code>user.qrux.revfs.*</code> record that copy mode writes onto sources and copies, and never adds or removes Finder's yellow tag (<code>com.apple.metadata:_kMDItemUserTags</code>). It may read existing records (<a href="#records">5.11</a>).</li>
+  <li><span class="tag d">decided</span> No <code>.qclone-*.part</code>, <code>.map</code>, <code>.bad</code>, probe file (like <code>--mtime-probe</code>'s), lock, temporary or marker file in a scanned tree. Nothing qclone writes may land in one (<a href="#outputs">5.3</a>).</li>
+  <li><span class="tag d">decided</span> No Touch ID, no signing, no Secure Enclave, no <code>qclone-sign</code> process.</li>
+  <li><span class="tag c">Claude</span> No drive settings either. Copy mode caps a spinning source's error recovery with <code>smartctl -l scterc,70,70</code>, which changes the drive's state; the scanner never runs <code>smartctl</code> at all. Reason: a read-only scan shouldn't change the drive it reads, even outside the tree.</li>
+  <li><span class="tag c">Claude</span> How files are opened, exactly:
+    <ul>
+      <li>Regular files: <code>O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC</code> (plus <code>O_NOATIME</code> on Linux, item 8). Right after opening, <code>fstat</code> must show a regular file with the same device and inode the walk's <code>lstat</code> saw; otherwise it's closed unread and counted as changed (<a href="#errors">5.14</a>). <code>O_NONBLOCK</code> means a FIFO swapped in after the walk can't hang the scan.</li>
+      <li>Directories: <code>O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC</code>.</li>
+      <li>FIFOs, sockets and device files are never opened. They're counted by kind.</li>
+      <li>Cache: <code>F_NOCACHE</code> and <code>F_RDAHEAD</code> 0 on macOS, <code>POSIX_FADV_RANDOM</code> on Linux, as copy mode's <code>noCache</code> does, unless <code>--cached</code>. These change how the OS caches, not the file.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> Dataless files (iCloud Drive and other File Provider placeholders, <code>SF_DATALESS</code> in <code>st_flags</code> on macOS): reading one makes macOS download it, which writes into the tree. So the scanner sets the process's <code>IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES</code> policy to <code>IOPOL_MATERIALIZE_DATALESS_FILES_OFF</code> (<code>setiopolicy_np</code>) before the walk, skips any file whose flags say dataless without opening it, and counts those files ("dataless, not read"). A dataless file is in no group.</li>
+  <li><span class="tag c">Claude</span> Access times:
+    <ul>
+      <li><strong>Linux:</strong> each file and directory is opened with <code>O_NOATIME</code>. The kernel allows that only to the file's owner or a process with <code>CAP_FOWNER</code>; on <code>EPERM</code>, the scanner opens again without it and counts the file under "access time may have changed". Read-only ownership is never worked around (no capability raised, no <code>sudo</code>).</li>
+      <li><strong>macOS:</strong> there's no <code>O_NOATIME</code>, and no per-file way to stop the file system updating the access time on a read. Whether it does depends on the volume's mount options. The scanner reads the volume's <code>MNT_NOATIME</code> flag (<code>statfs</code>) and says in the report whether access times may change ("access times: kept, the volume is mounted noatime" or "access times: may be updated by the reads, as the volume's mount allows").</li>
+      <li><strong>Both:</strong> the scanner never puts an access time back with <code>utimes</code>. That would be a write, and it would change the file's change time (ctime), which a read doesn't.</li>
+      <li>So: the scanner avoids changing access times wherever the OS lets a read-only process do so, and reports where it can't.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> Every open of a path for writing goes through one function, <code>scan.createOutput</code>, which checks the target against every scanned tree (<a href="#outputs">5.3</a>) and refuses if it's inside one. No other code in the scan package opens anything for writing. A test enforces that from the source (<a href="#tests">8.4</a>).</li>
+  <li><span class="tag c">Claude</span> The scan package doesn't import <code>internal/copier</code>, <code>internal/sign</code> or <code>internal/tag</code>, whose purpose is writing. It may call <code>revfs.Read</code>, <code>xattr.Get</code> and <code>xattr.List</code>, never <code>revfs.Write</code>, <code>xattr.Set</code>, <code>xattr.Remove</code> or <code>xattr.Copy</code>. What it needs from <code>internal/copier</code> moves out first: the error log goes to a new <code>internal/errlog</code> (copier keeps using it; every existing test still passes), and <code>noCache</code> to a new <code>internal/nocache</code>.</li>
+</ol>
+
+<h3 id="outputs">5.3 Where output may go</h3>
+<ol>
+  <li><span class="tag d">decided</span> The scan refuses to start, with exit 2 and nothing created anywhere, if any output path resolves inside a scanned tree. Output paths are: the <code>--duplog</code> file, the error file (from <code>--errors</code>, or the default <code>&lt;timestamp&gt;-qclone-errors.txt</code> in the current directory), and the spill folder (<code>--scratch</code>, or the default in <a href="#memory">5.10</a>).</li>
+  <li><span class="tag d">decided</span> The check compares real directories, not names, the way copy mode's copy-into-itself check does (<code>plan.under</code>: <code>os.Stat</code> each ancestor of the path and <code>os.SameFile</code> it against the root). So letter case on a case-insensitive volume, Unicode normalization forms, firmlinks and symlinks in the path can't slip past it. <code>under</code> is exported (as <code>plan.Under</code>) rather than copied.</li>
+  <li><span class="tag c">Claude</span> For a file that doesn't exist yet, the check runs on its parent directory, which must exist. A path whose last component already exists is refused for the dup log (item 4). For the error file, an existing last component is checked by following it (<code>os.Stat</code>) as well as by its directory, so a symlink pointing into a tree is refused.</li>
+  <li><span class="tag c">Claude</span> The dup log is created at start, before anything is read, with <code>O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW</code> and mode <code>0600</code>: it never overwrites anything and never writes through a symlink. Reason: a scan can take hours, and finding out at the end that the log can't be written would waste them; and a refusal to overwrite is one more guard.</li>
+  <li><span class="tag c">Claude</span> If the current directory is inside a scanned tree and <code>--errors</code> isn't given, the default error file would land there, so the scan refuses and says to pass <code>--errors</code> or run from elsewhere. The error file is still created only at the first error, as in qclone today.</li>
+  <li><span class="tag c">Claude</span> The checks run again right before each output is first opened (the error file at the first error, a spill file at the first spill), so a symlink planted mid-scan can't redirect a write into a tree.</li>
+</ol>
+
+<h3 id="walk">5.4 The walk</h3>
+<ol>
+  <li><span class="tag c">Claude</span> The walk is <code>plan.Walk</code>'s: <code>lstat</code> on everything, directories opened and read whole, parents before children. Its sort is <code>SortBytes</code>, so the walk's order and everything derived from it are deterministic.</li>
+  <li><span class="tag d">decided</span> Symlinks are never followed out of the tree, or within it. Each is counted. Its target isn't read.</li>
+  <li><span class="tag c">Claude</span> The walk doesn't cross into another file system: a directory whose <code>st_dev</code> differs from its root's is counted as a mount point and not entered. <code>--cross-mounts</code> enters them. On macOS a firmlink can look like a crossing (<code>/System/Volumes/Data</code>); it's treated the same: not entered without the flag.</li>
+  <li><span class="tag c">Claude</span> For each regular file the walk keeps device, inode, link count, size, modification time and change time. Paths are kept only when <code>--duplog</code> is given (<a href="#memory">5.10.6</a>).</li>
+  <li><span class="tag c">Claude</span> Hard links: a file with a link count over 1 is entered once per inode. Its other paths join its entry. It's read once.</li>
+  <li><span class="tag c">Claude</span> On a spinning source the walk finishes before any data is read, and also looks up each regular file's extents (<code>extent.Path</code>, metadata only), as copy mode does for a spinning source (v6.2 5.3). On an SSD, reading starts while the walk goes on.</li>
+  <li><span class="tag c">Claude</span> A directory that can't be read is an error (<a href="#errors">5.14</a>) and the walk goes on.</li>
+</ol>
+
+<h3 id="order">5.5 Reading order</h3>
+<p>Each ROOT's source profile is decided as in copy mode (<code>setProfiles</code>): hdd if any disk under it reports <code>Rotational</code> (Linux: <code>queue/rotational</code> is 1), ssd otherwise, and <code>--medium-src</code> overrides.</p>
+<h4>A spinning source</h4>
+<ol>
+  <li><span class="tag d">decided</span> Read in disk order, not walk order.</li>
+  <li><span class="tag c">Claude</span> The unit is a whole file, not a piece. The chunker needs each file's bytes in file order, and reading pieces in disk order would mean holding a fragmented file's later pieces until its earlier ones arrive. So files are sorted by the device offset of their first byte, ascending (one way, as the copy's <code>sweepUp</code>), and each file is read start to end. Files the file system won't map (<code>extent.ErrNoMap</code>: compressed files on APFS, for one) go after all the mapped ones, in walk order. Empty files aren't read.</li>
+  <li><span class="tag c">Claude</span> Reads are 1 MiB, three in flight, adjacent (the copy's <code>sweepChunk</code> and <code>sweepReaders</code>): the next read is already queued when one finishes. The three may span the end of one file and the start of the next.</li>
+  <li><span class="tag c">Claude</span> A fragmented file costs a seek per extra extent; the scanner accepts that. The report counts files with more than one extent, so the cost shows.</li>
+  <li><span class="tag c">Claude</span> A stall: a read past 500 ms (the copy's <code>defaultStallLine</code>) or a read error. That file's reading stops, its partial chunk state is dropped, and it's deferred. After the last file, deferred files are read once more, in disk order, one read at a time with ordinary patience. A file that fails again is unreadable (<a href="#errors">5.14</a>). No skip-ahead within a file, no bisection, no grind. Reason: the scanner isn't rescuing data, and grinding on a weak drive for a report isn't worth the risk to it. The report counts stalls and deferred files.</li>
+</ol>
+<h4>An SSD source</h4>
+<ol>
+  <li><span class="tag c">Claude</span> Files are read in walk order, each start to end with one read in flight per file, by W files at once. The read size is the copy's chunk: the largest read the disk takes in one command, at most 256 KiB, or <code>--chunk</code>.</li>
+  <li><span class="tag c">Claude</span> W is tuned by <code>internal/tuner</code> as the copy's flying reads are: from 4 (or <code>--readers</code>), up 4 at a time while each step makes reads at least 5% faster, at most <code>--max-readers</code>; <code>--fixed</code> keeps it still. It's judged on bytes read per second.</li>
+  <li><span class="tag c">Claude</span> Copy mode's regions, lanes, tries, probes and queue calibration don't run. They exist to copy a degraded SSD's fresh data first; a scan needs every byte anyway, in any order. Whether a degraded SSD needs gentler handling in a scan is open.</li>
+</ol>
+<h4>Both</h4>
+<ol>
+  <li><span class="tag c">Claude</span> The file cache is bypassed (<a href="#readonly">5.2.6</a>) unless <code>--cached</code>, so the rate shown is the disk's and a multi-terabyte scan doesn't push everything else out of the cache.</li>
+  <li><span class="tag c">Claude</span> In <code>--files-only</code> mode (<a href="#filesonly">5.9</a>) only the files that need reading are read, in the same order.</li>
+</ol>
+
+<figure>
+<svg viewBox="0 0 720 300" role="img" aria-labelledby="f1t">
+<title id="f1t">The scan pipeline, left to right. The walk reads metadata only. On a spinning disk it finishes first and files are sorted by where they start on the disk; on an SSD reading begins at once. Readers read each file start to end. Each file's bytes go through RevFS's chunker; each chunk is hashed with unkeyed BLAKE3 in memory. Chunk hashes go to the chunk index, in RAM and spilling to encrypted temporary files outside the tree if needed. Each file's chunk list becomes a content id, which joins the whole-file groups. At the end: the report on stdout, counts only, and if asked the dup log, the only place with paths. A dashed line marks the scanned tree as read-only: nothing flows back into it.</title>
+<defs>
+<marker id="h1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+</defs>
+<rect x="10" y="40" width="130" height="200" rx="10" class="box-ok"/>
+<text x="75" y="70" text-anchor="middle" class="tb">scanned tree</text>
+<text x="75" y="92" text-anchor="middle" class="tm">read only</text>
+<text x="75" y="140" text-anchor="middle" class="t">walk</text>
+<text x="75" y="158" text-anchor="middle" class="tm">metadata,</text>
+<text x="75" y="174" text-anchor="middle" class="tm">extents (hdd)</text>
+<text x="75" y="214" text-anchor="middle" class="t">reads</text>
+<rect x="180" y="100" width="120" height="80" rx="10" class="box"/>
+<text x="240" y="130" text-anchor="middle" class="tb">readers</text>
+<text x="240" y="150" text-anchor="middle" class="tm">hdd: disk order</text>
+<text x="240" y="166" text-anchor="middle" class="tm">ssd: W tuned</text>
+<rect x="340" y="100" width="120" height="80" rx="10" class="box-acc"/>
+<text x="400" y="130" text-anchor="middle" class="tb">chunker</text>
+<text x="400" y="150" text-anchor="middle" class="tm">RevFS's gear CDC</text>
+<text x="400" y="166" text-anchor="middle" class="tm">+ BLAKE3, in RAM</text>
+<rect x="500" y="30" width="210" height="70" rx="10" class="box"/>
+<text x="605" y="58" text-anchor="middle" class="tb">chunk index</text>
+<text x="605" y="80" text-anchor="middle" class="tm">RAM, then encrypted spill</text>
+<rect x="500" y="180" width="210" height="70" rx="10" class="box"/>
+<text x="605" y="208" text-anchor="middle" class="tb">whole-file groups</text>
+<text x="605" y="230" text-anchor="middle" class="tm">by size, then content id</text>
+<path d="M140,140 L174,140" class="arrow" marker-end="url(#h1)"/>
+<path d="M300,140 L334,140" class="arrow" marker-end="url(#h1)"/>
+<path d="M460,130 L494,72" class="arrow" marker-end="url(#h1)"/>
+<path d="M460,150 L494,208" class="arrow" marker-end="url(#h1)"/>
+<text x="605" y="130" text-anchor="middle" class="tm">report: counts only, stdout</text>
+<text x="605" y="148" text-anchor="middle" class="tm">dup log: paths, only if asked</text>
+<path d="M160,30 L160,270" class="arrow-warn"/>
+<text x="160" y="290" text-anchor="middle" class="ts">nothing crosses back into the tree</text>
+</svg>
+<figcaption>Figure 1. One pass. The only output that names anything is the dup log, and every output path is checked to be outside the tree before it's opened.</figcaption>
+</figure>
+
+<h3 id="cdc">5.6 The chunker (RevFS's, exactly)</h3>
+<ol>
+  <li><span class="tag d">decided</span> Chunk-level numbers use RevFS's own chunker and settings, so they predict what RevFS would store.</li>
+  <li><span class="tag c">Claude</span> qclone has no third-party modules and its BLAKE3 is portable Go, so the chunker is reimplemented in Go, in a new package <code>internal/cdc</code>, byte for byte from <code>chunker.c</code> at the rev named in the status line, and pinned by the vectors in item 8. It's not linked from RevFS's C, which would tie qclone's build to RevFS's tree.</li>
+  <li><span class="tag c">Claude</span> The algorithm, stated fully so the Go code can be checked against this text as well as against the C:
+    <ul>
+      <li><strong>Parameters:</strong> min 16,384 (<code>RV_CHUNK_MIN</code>), avg 65,536 (<code>RV_CHUNK_AVG</code>), max 262,144 (<code>RV_CHUNK_MAX</code>), as RevFS uses them (<code>rv_chunker_new(0, 0, 0)</code> in <code>manifest.c</code>).</li>
+      <li><strong>Mask:</strong> the low <em>b</em> bits set, where <em>b</em> is the smallest integer with 2<sup><em>b</em></sup> ≥ avg. For 65,536 that's 16 bits: <code>0x000000000000FFFF</code>.</li>
+      <li><strong>Gear table:</strong> 256 unsigned 64-bit values from splitmix64. Start <code>x = 0x9E3779B97F4A7C15</code>. For i = 0 to 255: <code>x += 0x9E3779B97F4A7C15</code>; <code>z = x</code>; <code>z = (z ^ (z &gt;&gt; 30)) * 0xBF58476D1CE4E5B9</code>; <code>z = (z ^ (z &gt;&gt; 27)) * 0x94D049BB133111EB</code>; <code>GEAR[i] = z ^ (z &gt;&gt; 31)</code>. All arithmetic is modulo 2<sup>64</sup>. (The first value uses x = 2 × the constant; the seed is added before use.) Check values: <code>GEAR[0] = 0x6e789e6aa1b965f4</code>, <code>GEAR[1] = 0x06c45d188009454f</code>, <code>GEAR[255] = 0xcbdc6d34b7c7534d</code>.</li>
+      <li><strong>State:</strong> a 64-bit fingerprint <code>fp</code> and a count <code>pos</code> of bytes since the last cut, both 0 at the start of each file.</li>
+      <li><strong>Per byte</strong> <em>c</em>: <code>fp = (fp &lt;&lt; 1) + GEAR[c]</code> (mod 2<sup>64</sup>); <code>pos += 1</code>. Then, in this order: if <code>pos ≥ max</code>, cut after this byte; else if <code>pos ≥ min</code> and <code>(fp &amp; mask) == 0</code>, cut after this byte. A cut resets <code>fp</code> and <code>pos</code> to 0. The fingerprint rolls through the first min bytes of a chunk too; it just can't cut there.</li>
+      <li><strong>End of file:</strong> bytes after the last cut, if any, are one final chunk, however short. An empty file has no chunks. A file of 1 to 16,384 bytes is one chunk, unless a cut lands exactly on its last byte, in which case it's still one chunk.</li>
+      <li><strong>Streaming:</strong> the state carries across read buffers. Cuts don't depend on how the file is read (RevFS reads 64 KiB at a time; the scanner reads 256 KiB or 1 MiB).</li>
+      <li><strong>Chunk hash:</strong> unkeyed BLAKE3-256 of the chunk's bytes (RevFS's <code>rv_hash_bytes</code>, its logical chunk id), with qclone's <code>internal/blake3</code>.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> Nothing is "improved". For instance, with a left-shifting gear hash the low 16 bits that decide a cut depend only on the last 16 bytes; FastCDC-style chunkers test high bits instead. Matching RevFS matters more here than chunking well. If RevFS changes its chunker, the vectors (item 8) fail and this package follows it, by a new spec revision.</li>
+  <li><span class="tag c">Claude</span> Chunks are per file. A chunk never spans two files, as in RevFS, where each file's stream is chunked on its own.</li>
+  <li><span class="tag c">Claude</span> Throughput: the gear loop is one shift, one add, one table load and two compares per byte. Each file is chunked on the goroutine that reads it; chunk hashes are computed by a pool of <code>GOMAXPROCS</code> workers, so one large file can use more than one core for BLAKE3.</li>
+  <li><span class="tag m">measure</span> The Go gear loop's speed on Q's M2 Max, and the whole pipeline's (chunking plus BLAKE3) per core. The as-built measured BLAKE3 at 715 MB/s per core there. Claude's guess for the gear loop is 1–2 GB/s per core. If the two together can't keep up with an SSD, the report says the scan was CPU-bound.</li>
+  <li><span class="tag c">Claude</span> <strong>Test vectors, required</strong> (in <code>internal/cdc</code>'s tests, with the input generator in the test file). These were produced by compiling RevFS's own <code>chunker.c</code> at the pinned rev and running it.
+    <ul>
+      <li><strong>Input V1:</strong> 1,048,576 bytes from splitmix64 with seed 0: <code>x = 0</code>; for each 8-byte block, <code>x += 0x9E3779B97F4A7C15</code>, mix as above, emit the 64-bit result little-endian. Its SHA-256 is <code>bc9d1d01517351f3e2c02d32495b3bfbcba5ec54e5f1a44b06f51755d0086a01</code>; its first 8 bytes are <code>af cd 1d 7b 39 a8 20 e2</code>.</li>
+      <li><strong>V1's chunk lengths</strong>, in order (16 chunks; the last is the tail): 42956, 68599, 53086, 100772, 86232, 36116, 17546, 56346, 92907, 57513, 66014, 94963, 49173, 104148, 72866, 49339. The same when the input is fed 1 byte at a time and 4,096 bytes at a time.</li>
+      <li><strong>V2:</strong> V1 with one byte <code>0x5A</code> inserted at offset 100,000 (1,048,577 bytes): 42956, <strong>68600</strong>, 53086, 100772, 86232, 36116, 17546, 56346, 92907, 57513, 66014, 94963, 49173, 104148, 72866, 49339. Only the chunk holding the insertion changes; the rest resynchronize.</li>
+      <li><strong>V3:</strong> 1,048,576 zero bytes: four chunks of 262,144, each cut by max, no tail.</li>
+      <li><strong>V4:</strong> the first 16,383 bytes of V1: one chunk of 16,383. <strong>V5:</strong> the first 16,384 bytes: one chunk of 16,384.</li>
+      <li><strong>Empty input:</strong> no chunks.</li>
+      <li>Each vector's chunk BLAKE3 hashes are computed by the test with <code>internal/blake3</code> (already checked against the 35 official vectors) and pinned in the test file the first time it runs on Q's Mac, after a check that RevFS's own <code>rev</code> or <code>test_core</code> agrees on at least V1's first chunk. <span class="tag c">Claude</span> Claude couldn't compute BLAKE3 values where it drafted this.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> A make target, <code>make cdc-vectors</code>, compiles <code>chunker.c</code> from <code>~/jorp/revfs/repos/revfs</code> (or <code>REVFS=</code>) with a small C harness kept in <code>internal/cdc/testdata</code>, prints V1–V5's cuts, and diffs them against the Go package's. It skips, with a message, when RevFS's source isn't there, so <code>make test</code> never depends on RevFS.</li>
+</ol>
+
+<h3 id="chunks">5.7 Chunk-level counts and the RevFS prediction</h3>
+<ol>
+  <li><span class="tag c">Claude</span> Counted over every regular file read (hard links once; dataless, unreadable and changed files not at all):
+    <ul>
+      <li>total chunks, and total bytes (the sum of the files' sizes);</li>
+      <li>distinct chunks, and distinct bytes (the sum of the lengths of distinct chunks);</li>
+      <li>the chunk-level dedup ratio, total bytes ÷ distinct bytes, and the duplicate bytes, total − distinct;</li>
+      <li>how much of that whole-file dedup alone would have caught (<a href="#wholefile">5.8</a>), and what only chunks catch: the chunk-level duplicate bytes minus the whole-file duplicate bytes;</li>
+      <li>the average chunk size seen.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> The RevFS prediction, for one owner's store holding exactly the files scanned:
+    <ul>
+      <li>objects: the distinct chunk count;</li>
+      <li>object bytes: distinct bytes + 28 × distinct chunks. RevFS seals each chunk as one AES-256-GCM frame with a 12-byte nonce and a 16-byte tag (<code>RV_FRAME_OVERHEAD</code>), one object file per chunk, with no compression;</li>
+      <li>on disk: the same objects with each rounded up to a 4 KiB block, as a second line. The store's own volume isn't known to the scan, so 4 KiB is an assumption, and it's printed in the line.</li>
+    </ul>
+    It leaves out manifests, the metadata database and the ledger. The report says so in the line.</li>
+  <li><span class="tag c">Claude</span> RevFS's physical object ids are keyed by the owner's secret (<code>rv_physical_id</code>), but that's a one-to-one map of the logical id within one owner, so counting distinct unkeyed chunk hashes gives the same count. Across owners, RevFS stores separately; the scan assumes one owner.</li>
+  <li><span class="tag c">Claude</span> Counts treat a BLAKE3 collision as impossible, as RevFS does.</li>
+</ol>
+
+<h3 id="wholefile">5.8 Whole-file groups</h3>
+<ol>
+  <li><span class="tag d">decided</span> Whole-file duplicate groups are reported from the same pass.</li>
+  <li><span class="tag c">Claude</span> In the default (full) mode, a file's content id is derived from its chunks, so no second pass over the data is needed: <code>BLAKE3("qclone scan content v1" ‖ size as 8 bytes little-endian ‖ for each chunk, its length as 4 bytes little-endian ‖ its 32-byte hash)</code>. Two files have the same content id when they have the same bytes, since the chunker is deterministic. It lives in memory only.</li>
+  <li><span class="tag c">Claude</span> Files are grouped first by size. A size that only one file has is a group of one without any hashing. Within a size, files group by content id. All empty files are one group (size 0), reported on a line of its own so thousands of empty placeholder files don't swamp the duplicate counts.</li>
+  <li><span class="tag c">Claude</span> Reported: files, distinct contents, contents with more than one copy (duplicate groups), extra copies (copies beyond the first, summed), and duplicate bytes (size × extra copies, summed). Hard-linked paths aren't copies; they're counted separately ("paths that are hard links to a file already counted").</li>
+  <li><span class="tag o">open</span> APFS clones: two files that share blocks on disk are counted as two copies here, though the second costs no space. The scan could tell which duplicates already share blocks (from overlapping extents, as <code>--survey</code> notices) for the price of one extent lookup per duplicate file. Not built by default.</li>
+</ol>
+
+<h3 id="filesonly">5.9 Files only (<code>--files-only</code>)</h3>
+<ol>
+  <li><span class="tag d">decided</span> Whole-file grouping can skip files whose size is unique. Chunk-level counting can't skip anything: it reads every byte.</li>
+  <li><span class="tag c">Claude</span> So there's a cheaper mode, <code>--files-only</code>: no chunker, no chunk index. The walk finishes first; then only files whose size another file shares (and that aren't empty) are read, each hashed whole with unkeyed BLAKE3 in memory, and grouped by size and that hash. Everything else is the same: the walk, the order, the read-only rules, the dup log.</li>
+  <li><span class="tag c">Claude</span> The report says which mode ran, and in files-only mode leaves the chunk lines out rather than printing zeros. It also says how many bytes were read and how many were skipped as unique sizes.</li>
+  <li><span class="tag c">Claude</span> A first-4-KiB prefilter before the full read isn't built: on a spinning disk a short read and a later full read cost two seeks per file. Open to revisit if measurements show it pays on SSDs.</li>
+</ol>
+
+<h3 id="memory">5.10 Memory: the estimate, the budget and the spill</h3>
+<ol>
+  <li><span class="tag c">Claude</span> <strong>Chunk index.</strong> One entry per distinct chunk: 32-byte hash and 4-byte length, 36 bytes, in an open-addressing table indexed by the hash's first 8 bytes (they're already uniform) and kept at most 75% full: about 48 bytes per distinct chunk.</li>
+  <li><span class="tag c">Claude</span> <strong>Estimate.</strong> With a 16 KiB minimum and a cut chance of 1 in 65,536 per byte after it, truncated at 256 KiB, the expected chunk of a long random file is 16,384 + 65,536 × (1 − e<sup>−3.75</sup>) ≈ 80,400 bytes. So:
+    <ul>
+      <li>large files: about 12.4 million chunks per TB of distinct data, about <strong>0.6 GB of index per TB</strong>;</li>
+      <li>small files: each file under 16 KiB is one chunk of its own, so a tree of many small files costs one entry per file: 10 million small files is about 0.5 GB;</li>
+      <li>worst case, every chunk at the minimum: 61 million chunks per TB, about 2.9 GB per TB.</li>
+    </ul>
+    So a 10 TB scan of mostly distinct large files needs about 6 GB.</li>
+  <li><span class="tag m">measure</span> The average chunk size and the bytes per index entry on Q's real data, from a scan of a folder of a few hundred GB. The report prints the average chunk size, so any scan measures it.</li>
+  <li><span class="tag c">Claude</span> <strong>File table.</strong> Per file kept: device, inode, size, mtime, ctime, content id and a path reference, about 80 bytes. 10 million files is about 0.8 GB.</li>
+  <li><span class="tag c">Claude</span> <strong>Budget.</strong> <code>--buffer SIZE</code> sets it, as for the copy's reorder buffer; the default is the same, <code>sysmem.Default()</code> (macOS: the smaller of free and half of available memory; Linux: the smaller of MemFree and half of MemAvailable), or 1 GiB if that can't be read. The chunk index, the file table and the path table are counted against it. Go's soft memory limit (<code>debug.SetMemoryLimit</code>) is set to the budget plus 256 MiB as a backstop.</li>
+  <li><span class="tag c">Claude</span> <strong>Paths</strong> are kept only with <code>--duplog</code>: a directory table (each directory once, as parent index plus name) and each file's name with its directory index, about the name's length plus 12 bytes per path.</li>
+  <li><span class="tag c">Claude</span> <strong>Spill.</strong> When what's held reaches 90% of the budget, the scanner spills instead of growing:
+    <ul>
+      <li>The chunk index's entries go out to 256 bucket files, and from then on every chunk record (36 bytes) is appended to its bucket instead of entering the table. At the end each bucket is loaded and counted alone. A bucket that still doesn't fit is split 256 ways again.</li>
+      <li>The file table and path table spill the same way, bucketed by size, so whole-file grouping can also run one bucket at a time.</li>
+      <li>Disk needed: at most 36 bytes per chunk scanned, about 0.45 GB per TB at the typical rate, plus the file table.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> <strong>The spill holds no plain hash and no plain path.</strong> Chunk hashes are content hashes of private files, and paths are names, which may appear only in the dup log. So:
+    <ul>
+      <li>Each run makes a random 256-bit key held only in memory, never written.</li>
+      <li>Spill files are written in 1 MiB blocks, each sealed with AES-256-GCM (Go's standard library) under that key, with the block number as the nonce.</li>
+      <li>The bucket a record goes to is chosen from a keyed function of its hash (the first byte of the hash encrypted under the run key, AES on the hash's first 16 bytes), not from the hash itself, so which file a record is in reveals nothing either.</li>
+      <li>After a crash the files are unreadable, since the key died with the process.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> <strong>Where the spill goes:</strong> <code>--scratch FOLDER</code> if given, else the system's temporary folder (<code>os.TempDir()</code>, on macOS the boot volume's per-user folder). The spill goes in a new private folder there (<code>os.MkdirTemp</code>, mode <code>0700</code>), checked at start as an output path (<a href="#outputs">5.3</a>) whether or not a spill turns out to be needed, and removed at the end of the run, Ctrl-C included. It's never inside a scanned tree.</li>
+  <li><span class="tag c">Claude</span> <strong>If it can't spill</strong> (no room, or the folder fails): the scan stops cleanly, prints the summary so far with "stopped: the memory budget was reached and the spill failed", and exits 1. It never grows past the budget instead. A scan stopped this way writes no dup log (<a href="#errors">5.14</a>).</li>
+</ol>
+
+<h3 id="records">5.11 Existing hash records: read, never trusted</h3>
+<ol>
+  <li><span class="tag d">decided</span> The scanner may read existing <code>user.qrux.revfs.*</code> records. It never writes them.</li>
+  <li><span class="tag c">Claude</span> It reads them with <code>revfs.Read</code> (which reads nothing but the record's own names, with <code>XATTR_NOFOLLOW</code>) and takes a record as current only if <code>Record.Fresh</code> says so at the file system's resolution (<code>revfs.Resolution</code>).</li>
+  <li><span class="tag c">Claude</span> Not trusted blindly means: a record never stands in for reading. Every byte counted is read. A record is only cross-checked:
+    <ul>
+      <li>Copies made by qclone carry identical records (same salt, same hashes). So files with identical current records are expected to have the same content id.</li>
+      <li>If they don't, that's a contradiction: the records say same, the data says different (bit rot, an edit that kept the size and time, or a forged record). It's counted on the report's records line, and noted in the error file with both paths, as a note, not an error (it doesn't change the exit status).</li>
+      <li>Files with different current records may still have the same content: records with different salts can't be compared.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> Signatures aren't checked (<a href="#nongoals">section 3</a>), and no salted hash is computed: the cross-check needs only the record's salt and hashes as bytes to compare, and the scanner's own content id.</li>
+  <li><span class="tag c">Claude</span> In <code>--files-only</code> mode, records are read the same way and cross-checked only for files that were read.</li>
+  <li><span class="tag c">Claude</span> The report counts files with a current record, a stale one and none.</li>
+</ol>
+
+<h3 id="duplog">5.12 The dup log (<code>--duplog</code>)</h3>
+<ol>
+  <li><span class="tag d">decided</span> <code>--duplog PATH</code> writes one file for one scan. Without it, no such file is written, and no paths are kept in memory.</li>
+  <li><span class="tag d">decided</span> One entry per distinct file content, unique ones included: its size, how many copies, and every path where it appeared.</li>
+  <li><span class="tag c">Claude</span> Format: JSON Lines, UTF-8, one JSON object per line. Reason: paths can hold any character but <code>/</code> and NUL, newlines included, and JSON escapes them all; and <code>jq</code> and <code>grep</code> both work on it.
+    <ul>
+      <li><strong>First line, the header:</strong> <code>{"qclone_duplog":1,"version":"qclone 0.2.0","started":"2026-10-18T21:04:05Z","roots":["/Users/q/Photos"],"mode":"full","cross_mounts":false,"hash":null}</code></li>
+      <li><strong>Entries:</strong> <code>{"size":31457280,"copies":3,"paths":["/Users/q/Photos/2019/IMG_4400.CR2","/Users/q/Backup/IMG_4400.CR2","/Users/q/Old/IMG_4400 copy.CR2"]}</code></li>
+      <li><strong>Hard links:</strong> when some paths are links to one file, the entry adds <code>"linked":[[0,2]]</code>, sets of indexes into <code>paths</code>. <code>copies</code> counts files, not paths.</li>
+      <li><strong>Last line, the footer:</strong> totals (files, distinct contents, duplicate groups, extra copies, duplicate bytes), the full per-extension table (<a href="#report">5.13</a>), and <code>"stopped"</code> with the time.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> Paths are absolute: the ROOT as typed, made absolute, joined with the path below it. They aren't normalized or case-folded; they're what the directory listing returned.</li>
+  <li><span class="tag c">Claude</span> A name that isn't valid UTF-8 (possible on Linux) is written as an object instead of a string, <code>{"b64":"..."}</code>, the raw path bytes in standard base64. Go's <code>encoding/json</code> would otherwise turn bad bytes into U+FFFD silently and lose the path, so the writer checks with <code>utf8.ValidString</code> first.</li>
+  <li><span class="tag c">Claude</span> Order: entries by copies, most first; then by size, largest first; then by their first path, byte by byte. Paths within an entry are sorted byte by byte. So the file opens on what's copied most, and two scans of the same tree give the same file apart from times.</li>
+  <li><span class="tag c">Claude</span> Files that couldn't be read, changed while read, or are dataless are in no entry; the error file lists the first two kinds by path, and the footer counts all three.</li>
+  <li><span class="tag c">Claude</span> In <code>--files-only</code> mode a unique-size file is an entry of one copy, though it wasn't read.</li>
+  <li><span class="tag c">Claude</span> The file is created at start (<a href="#outputs">5.3.4</a>) and written at the end, when grouping is done. It's flushed with <code>fsync</code> and closed before the summary prints.</li>
+  <li><span class="tag o">open</span> <strong>Whether the dup log carries a hash, and which.</strong> The default is none: <code>"hash":null</code> in the header and no hash field in entries. Reason: a plain content hash of a private file, written in a log, is a confirmation oracle. Anyone who reads the log and holds a guess at a file's content can hash the guess and confirm it was there. The size and the paths don't allow that. Q decided on October 18th that qclone will get its own owner-keyed sameness hash (keyed BLAKE3, comparable only among qclone's own copies, separate from RevFS's and TreeFlow's keys), but the key hierarchy that provides it isn't designed. When it is, entries may gain <code>"same":"&lt;hex&gt;"</code> and the header names the key's id. Until then the in-memory hashes are never written.</li>
+</ol>
+
+<h3 id="report">5.13 The report</h3>
+<ol>
+  <li><span class="tag d">decided</span> stdout carries counts and totals only: no file name, path or directory name. The ROOT itself isn't printed either, since it's a path; the report numbers roots ("root 1 of 2").</li>
+  <li><span class="tag c">Claude</span> While running: a status line of counts and rates, every 10 seconds, on stdout (overwritten in place every second when stdout is a terminal). The full-screen display isn't used: it shows file names, and in scan mode none may appear anywhere but the dup log.</li>
+  <li><span class="tag c">Claude</span> At the end, the summary:
+    <ul>
+      <li>the scan: mode, roots, each root's profile and how it was decided, files, directories, symlinks (not followed), other kinds (not opened), mount points not entered, dataless files not read, bytes read, time, average rate, and whether the scan was CPU-bound or disk-bound;</li>
+      <li>access times: per root, kept or may have changed (<a href="#readonly">5.2.8</a>), and on Linux how many files couldn't take <code>O_NOATIME</code>;</li>
+      <li>whole-file: as in <a href="#wholefile">5.8.4</a>;</li>
+      <li>chunk-level and the RevFS prediction: as in <a href="#chunks">5.7</a>;</li>
+      <li>by size: buckets 1 B–4 KiB, 4–64 KiB, 64 KiB–1 MiB, 1–16 MiB, 16–256 MiB, 256 MiB–4 GiB, 4 GiB and up, each with files, bytes and duplicate bytes (whole-file and chunk-level);</li>
+      <li>by extension, from a fixed list built into qclone (<a href="#report">item 5</a>);</li>
+      <li>the ten largest duplicate groups, by duplicate bytes: size, copies and duplicate bytes, numbered, no names ("#1 4.3 GB × 5 copies, 17.2 GB extra"). The dup log names them, in the same order when sorted that way;</li>
+      <li>hash records: current, stale, none, and contradictions;</li>
+      <li>on a spinning root: stalls, files deferred, files with more than one extent;</li>
+      <li>memory: budget, peak held, spilled or not, and how much;</li>
+      <li>errors: the count and the error file's name (qclone's own file, so its name is allowed, as today), and the dup log's name if one was written.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> Numbers use <code>internal/ui</code>'s formats (decimal kB, MB, GB; thousands commas).</li>
+  <li><span class="tag c">Claude</span> <strong>Extensions.</strong> A file's extension comes from its name, so printing what's found would print part of a name. stdout instead shows a fixed list of about 40 common extensions built into qclone (images, raw camera formats, video, audio, documents, archives, disk images, code), each lowercased, with all others under "(other)". A user's own string never reaches stdout. The full table, with every extension found, goes only in the dup log's footer. Whether an extension counts as a name for Q's rule is open.</li>
+</ol>
+
+<figure>
+<svg viewBox="0 0 720 352" role="img" aria-labelledby="f2t">
+<title id="f2t">A sketch of the end-of-scan summary, with made-up numbers. Lines: scan, full mode, 1 root, hdd from the disk, 1,204,332 files, 3.80 TB read in 4:12:09 at 251 MB/s, disk-bound. Access times may be updated, volume not mounted noatime. Whole files: 912,004 distinct contents, 61,220 groups with copies, 188,417 extra copies, 612 GB duplicate. Chunks: 47,201,118 chunks, 39,880,552 distinct, 3.80 TB total, 3.11 TB distinct, ratio 1.22, 690 GB duplicate, of which 78 GB only chunks catch, average chunk 80.5 kB. RevFS would store 39,880,552 objects, 3.11 TB plus 1.12 GB of frame overhead, about 3.19 TB on disk at 4 KiB blocks, leaving out manifests and metadata. Largest group: 4.3 GB times 5 copies, 17.2 GB extra. Memory: budget 18.2 GB, peak 2.6 GB, no spill. Errors: 3, see the error file. Dup log written.</title>
+<rect x="6" y="6" width="708" height="340" rx="8" class="term"/>
+<text x="20" y="32" class="mono">scan: full, 1 root (hdd, from the disk), 1,204,332 files, 3.80 TB read</text>
+<text x="20" y="52" class="mono">      in 4:12:09, 251 MB/s, disk-bound</text>
+<text x="20" y="72" class="mono">access times: may be updated by the reads (volume not mounted noatime)</text>
+<text x="20" y="98" class="mono">whole files: 912,004 contents; 61,220 with copies; 188,417 extra copies;</text>
+<text x="20" y="118" class="mono">      612 GB duplicate; empty files: 4,410</text>
+<text x="20" y="144" class="mono">chunks: 47,201,118 (39,880,552 distinct); 3.80 TB, 3.11 TB distinct;</text>
+<text x="20" y="164" class="mono">      ratio 1.22; 690 GB duplicate, 78 GB of it only chunks catch;</text>
+<text x="20" y="184" class="mono">      average chunk 80.5 kB</text>
+<text x="20" y="210" class="mono">revfs would store: 39,880,552 objects, 3.11 TB + 1.12 GB frames;</text>
+<text x="20" y="230" class="mono">      ~3.19 TB on disk at 4 KiB blocks (not counting manifests, metadata)</text>
+<text x="20" y="256" class="mono">largest: #1 4.3 GB x 5 copies, 17.2 GB extra   #2 ...</text>
+<text x="20" y="282" class="mono">memory: budget 18.2 GB, peak 2.6 GB, no spill</text>
+<text x="20" y="302" class="mono">3 errors: see 20261018-170405-qclone-errors.txt</text>
+<text x="20" y="322" class="mono">dup log: written (qclone's own file, named on the command line)</text>
+<text x="560" y="338" class="mono-muted">(numbers made up)</text>
+</svg>
+<figcaption>Figure 2. The summary, abridged (the size, extension, records and spinning-disk lines are left out). The wording is Claude's and can change. No line names a file, a folder or a root.</figcaption>
+</figure>
+
+<h3 id="errors">5.14 Errors, changes and interruption</h3>
+<ol>
+  <li><span class="tag d">decided</span> The error file follows qclone's existing convention: <code>&lt;timestamp&gt;-qclone-errors.txt</code> in the current directory, or <code>--errors FILE</code>; created only at the first error; one line per error with the operation, the path and the reason; never on the terminal. Paths in the error file are allowed, as they are today.</li>
+  <li><span class="tag c">Claude</span> Errors: a directory that can't be listed; a file that can't be opened or read (after the deferral on a spinning disk); a file that changed while read. Notes (not counted, no effect on exit status): record contradictions (<a href="#records">5.11</a>), and on Linux, files that couldn't take <code>O_NOATIME</code> (one note per run with the count, not per file).</li>
+  <li><span class="tag c">Claude</span> A file changed while read: its size, modification time or change time from <code>fstat</code> after the last read differ from the walk's <code>lstat</code>, or a read came up short. It's in no group and no chunk count. (Its chunks were already counted by then, so the chunk index is updated only when a file completes: each file's chunk hashes are buffered until its after-read check passes.)</li>
+  <li><span class="tag c">Claude</span> No retries beyond <a href="#order">5.5</a>'s deferral, and no attempt to change permissions to read a file that refuses: that's an error, listed.</li>
+  <li><span class="tag c">Claude</span> Ctrl-C stops cleanly: reads in flight finish, the spill folder is removed, the summary prints what was counted with "stopped" at the top, and the exit status is 130. A second Ctrl-C quits at once (the spill is then left, unreadable, in the temporary folder). The dup log, created at start, is removed: grouping isn't known until every file is read, so a partial log would be misleading. Whether Q would rather keep a partial log, marked as such, is open.</li>
+  <li><span class="tag c">Claude</span> A panic is handled as in copy mode: the trace goes to the error file, not the screen.</li>
+</ol>
+
+<h3 id="linux">5.15 Linux</h3>
+<ol>
+  <li><span class="tag c">Claude</span> The same seams as v6.2 5.16: profile from <code>/sys/block/&lt;dev&gt;/queue/rotational</code>, extents from <code>FIEMAP</code>, <code>POSIX_FADV_RANDOM</code> in place of <code>F_NOCACHE</code>, memory from <code>/proc/meminfo</code>.</li>
+  <li><span class="tag c">Claude</span> <code>O_NOATIME</code> as in <a href="#readonly">5.2.8</a>. No dataless files.</li>
+  <li><span class="tag c">Claude</span> <code>make linux-check</code> compiles the scan package and its tests for linux/amd64 and linux/arm64. As with the rest of qclone, running the tests on Linux needs a Linux machine.</li>
+</ol>
+
+<h2 id="rules">6. Rules that cut across everything</h2>
+<ol>
+  <li><span class="tag d">decided</span> The scanned tree is read-only. If any rule here would need a write in a scanned tree, the scan refuses or skips instead.</li>
+  <li><span class="tag d">decided</span> No names or paths outside the dup log and the error file. stdout, the status line and the summary carry counts only.</li>
+  <li><span class="tag c">Claude</span> No hash of file content is written anywhere: not in the dup log (until the sameness hash exists), not in the error file, not in plain in the spill.</li>
+  <li><span class="tag c">Claude</span> Nothing leaves the machine: no network access of any kind.</li>
+  <li><span class="tag c">Claude</span> Copy mode doesn't change. Every existing test still passes, and the moves in <a href="#readonly">5.2.10</a> (error log, noCache, <code>plan.Under</code>) keep copy mode's behavior byte for byte.</li>
+</ol>
+
+<h2 id="flags">7. Flags</h2>
+<p>New flags. All names but <code>--duplog</code> are open.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Flag</th><th>What it does</th><th>Default</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td><code>--scan ROOT...</code></td><td>Scan for duplication; copy nothing, write nothing in the tree (<a href="#command">5.1</a>)</td><td>off</td><td><span class="tag c">Claude</span> name open</td></tr>
+<tr><td><code>--duplog PATH</code></td><td>Write the dup log (<a href="#duplog">5.12</a>)</td><td>none</td><td><span class="tag d">decided</span></td></tr>
+<tr><td><code>--files-only</code></td><td>Whole-file groups only; read only files whose size is shared (<a href="#filesonly">5.9</a>)</td><td>off</td><td><span class="tag c">Claude</span></td></tr>
+<tr><td><code>--cross-mounts</code></td><td>Enter other file systems under a root (<a href="#walk">5.4</a>)</td><td>off</td><td><span class="tag c">Claude</span></td></tr>
+<tr><td><code>--buffer SIZE</code></td><td>In scan mode: the memory budget for the index and tables (<a href="#memory">5.10</a>)</td><td>as for copying</td><td><span class="tag c">Claude</span></td></tr>
+<tr><td><code>--scratch FOLDER</code></td><td>In scan mode: where the encrypted spill goes (<a href="#memory">5.10</a>)</td><td>the system's temporary folder</td><td><span class="tag c">Claude</span></td></tr>
+</tbody></table></div>
+<p><span class="tag c">Claude</span> The usage text gains a scan section, in the house voice, and the README a section after "Spinning disks, layout, and hashes (v6)". Both say in their first sentence that the scan writes nothing in the tree.</p>
+
+<h2 id="tests">8. Required tests</h2>
+<p>All run under <code>make test</code> (with the race detector), on temporary folders only. None touches <code>/Volumes</code>, an external, removable or network volume, or anything outside the test's own temporary folder.</p>
+<ol>
+  <li><span class="tag d">decided</span> <strong>The read-only test.</strong> Build the fixture (item 2), take a snapshot (item 3), run a full scan with <code>--duplog</code> and <code>--errors</code> pointing outside the fixture, take a second snapshot, and require the two to be identical in every field but access time. Then the same with <code>--files-only</code>, and with a tiny <code>--buffer</code> (1 MiB) and <code>--scratch</code> outside the fixture so the spill path runs.</li>
+  <li><span class="tag c">Claude</span> <strong>The fixture</strong>, made by the test in its temporary folder:
+    <ul>
+      <li>nested folders three deep; identical files in different folders (two, three and five copies); files differing in one byte; a file of 3 MiB with a 1 MiB stretch repeated inside it and in another file (chunk-level duplication whole-file grouping misses); empty files; a file under 16 KiB;</li>
+      <li>a hard link pair; a symlink to a file outside the fixture, and a symlink to a folder outside it, whose targets are in a sibling folder the test watches (item 5); a symlink loop; a dangling symlink;</li>
+      <li>a FIFO (never opened: a test that opens it hangs, so the test has a timeout);</li>
+      <li>a file with a current <code>user.qrux.revfs</code> record, one with a stale record, two copies with the same record, and two files of different content carrying the same record (a contradiction); a file with a Finder tag of a color other than yellow (macOS); a file with an unrelated <code>user.</code> xattr;</li>
+      <li>a sparse file with a hole;</li>
+      <li>a read-only folder (<code>0555</code>) and an unreadable file (<code>0000</code>, which must come back as one error, with no attempt to change its mode);</li>
+      <li>names with a space, a newline, a tab, a non-ASCII character in both NFC and NFD, and on Linux one that isn't valid UTF-8;</li>
+      <li>after building it: <code>chflags uchg</code> on every file and folder on macOS (the test clears it to clean up); on Linux, <code>chmod a-w</code> on everything. So any write the scanner tried would also fail loudly.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> <strong>The snapshot</strong> records, for every entry under the fixture, by <code>lstat</code> without following links: the entry's path, type, mode, owner, group, size, inode, link count, modification time, change time, birth time (macOS), flags (<code>st_flags</code>, macOS), the symlink target, the sorted names in each folder, every xattr name and value (<code>XATTR_NOFOLLOW</code>), the ACL as text (macOS, <code>acl_get_link_np</code>), and each regular file's SHA-256 (reading changes no ctime; on Linux the test reads with <code>O_NOATIME</code>, so its own reads don't disturb item 6). Access times are recorded but compared only where item 6 says.</li>
+  <li><span class="tag c">Claude</span> <strong>A source check</strong>, as a Go test that parses the scan package with <code>go/ast</code> and fails on: any import of <code>internal/copier</code>, <code>internal/sign</code> or <code>internal/tag</code>; any call to <code>os.Create</code>, <code>os.CreateTemp</code>, <code>os.Mkdir*</code>, <code>os.Remove*</code>, <code>os.Rename</code>, <code>os.Chmod</code>, <code>os.Chown</code>, <code>os.Lchown</code>, <code>os.Chtimes</code>, <code>os.Truncate</code>, <code>os.Link</code>, <code>os.Symlink</code>, any <code>syscall</code>/<code>unix</code> call that writes metadata (set or remove xattrs, chmod, chown, utimes, chflags), <code>revfs.Write</code>, <code>xattr.Set</code>, <code>xattr.Remove</code>, <code>xattr.Copy</code>; and any <code>os.OpenFile</code> whose flags aren't a read-only constant, except inside <code>createOutput</code> (<a href="#readonly">5.2.9</a>), through which the dup log, the error log and the spill folder and its files are all made.</li>
+  <li><span class="tag c">Claude</span> <strong>A recording file system seam.</strong> The scan opens, stats and reads through one small interface. The test wraps it with a recorder and fails on any open with a write flag inside the fixture, and on any open at all of the FIFO, a symlink target outside the fixture, or the watched sibling folder.</li>
+  <li><span class="tag c">Claude</span> <strong>Access times.</strong> On Linux, for files the test owns, access times must be unchanged (<code>O_NOATIME</code> worked). On macOS, they're only recorded, and the report's access-time line must match the volume's <code>MNT_NOATIME</code> flag.</li>
+  <li><span class="tag c">Claude</span> <strong>Refusals</strong>, each with exit 2 and nothing created anywhere (the fixture's snapshot unchanged and its parent folder's listing unchanged):
+    <ul>
+      <li><code>--duplog</code> inside the fixture; inside it through a symlinked parent outside; inside it spelled with different letter case (macOS, case-insensitive volume); an existing file; an existing symlink.</li>
+      <li><code>--errors</code> inside the fixture, and the default error file with the current directory inside the fixture.</li>
+      <li><code>--scratch</code> inside the fixture, and <code>TMPDIR</code> inside the fixture with no <code>--scratch</code>.</li>
+      <li>Two roots, one inside the other.</li>
+      <li>A copy-only flag with <code>--scan</code>.</li>
+    </ul>
+  </li>
+  <li><span class="tag c">Claude</span> <strong>No signing.</strong> With <code>PATH</code> holding a fake <code>qclone-sign</code> that records being started, a scan on macOS completes and the fake was never run.</li>
+  <li><span class="tag c">Claude</span> <strong>Disk order.</strong> With the simulated spinning disk (<code>internal/sim</code>'s HDD, which maps files to offsets), the scanner's reads arrive in ascending device order per file start, and the head travels no more than 1.5 sweeps (the as-built's allowance for reader jitter). A stall the simulator injects defers that file and the second pass reads it.</li>
+  <li><span class="tag c">Claude</span> <strong>Counts.</strong> On the fixture, every number in the report is checked against values the test computes on its own (by a straightforward, slow reimplementation): files, groups, copies, extra copies, duplicate bytes, chunks, distinct chunks, distinct bytes, the RevFS prediction. The same numbers with and without the spill.</li>
+  <li><span class="tag c">Claude</span> <strong>The dup log.</strong> It parses as JSON Lines; every regular file's path appears exactly once; hard links are marked; the non-UTF-8 name round-trips through base64; the order is as specified; there's no hash anywhere in it; and it's mode 0600.</li>
+  <li><span class="tag c">Claude</span> <strong>No names on stdout.</strong> The full stdout and the status lines of a scan of the fixture contain none of the fixture's names, folder names, or the root's path, as substrings (names shorter than 4 characters excepted, to avoid false hits on words like "of").</li>
+  <li><span class="tag c">Claude</span> <strong>The spill.</strong> After a spilling scan the spill folder is gone; during one (paused by a test hook), no spill file contains any chunk hash the scan computed, or any fixture name, as a byte substring.</li>
+  <li><span class="tag c">Claude</span> <strong>The chunker's vectors</strong> (<a href="#cdc">5.6.8</a>), and the gear table's check values.</li>
+</ol>
+
+<h2 id="build">9. Build order and measurements first</h2>
+<ol>
+  <li><span class="tag c">Claude</span> <code>internal/cdc</code> and its vectors, and <code>make cdc-vectors</code> run once against RevFS's C on Q's Mac.</li>
+  <li><span class="tag c">Claude</span> The moves: <code>internal/errlog</code>, <code>internal/nocache</code>, <code>plan.Under</code>. Every existing test passes before anything else.</li>
+  <li><span class="tag c">Claude</span> The read-only tests (<a href="#tests">8.1–8.7</a>), written against a scanner that only walks, so the guard is there before any reading code is.</li>
+  <li><span class="tag c">Claude</span> Output-path checks and refusals; the walk; whole-file groups and <code>--files-only</code>.</li>
+  <li><span class="tag c">Claude</span> Chunk-level counting, the budget and the encrypted spill.</li>
+  <li><span class="tag c">Claude</span> Disk order for spinning sources; the tuner for SSDs.</li>
+  <li><span class="tag c">Claude</span> The report and the dup log; usage text and README.</li>
+  <li><span class="tag m">measure</span> The pipeline's speed per core (<a href="#cdc">5.6.7</a>), and the average chunk size and memory per entry on Q's data (<a href="#memory">5.10.3</a>), from a scan of one real folder, read-only, on the internal SSD. A make target, <code>make scan DIR=/path</code>, logs it as the other measurement targets do.</li>
+</ol>
+
+<h2 id="open">10. Open questions</h2>
+<ol>
+  <li><strong>Whether the dup log carries a hash, and which</strong> (<a href="#duplog">5.12</a>). Default: none, until qclone's owner-keyed sameness hash exists. Its key hierarchy isn't designed, and isn't part of this spec.</li>
+  <li>The mode's flag name (<code>--scan</code>), and <code>--files-only</code> and <code>--cross-mounts</code> (<a href="#flags">section 7</a>).</li>
+  <li>The dup log's format: JSON Lines as specified, or a plain-text form easier to read in a pager. Also its order (most copies first) (<a href="#duplog">5.12</a>).</li>
+  <li>Whether a file extension counts as a name under Q's rule. Default: stdout shows only a fixed built-in list (<a href="#report">5.13.5</a>).</li>
+  <li>APFS clones: whether to report duplicates that already share blocks (<a href="#wholefile">5.8.5</a>).</li>
+  <li>Several roots on different disks: one after another (built) or at the same time (<a href="#command">5.1.4</a>).</li>
+  <li>How gently to treat a weak spinning disk in a scan: one deferral and one retry, no ERC, no SMART (<a href="#order">5.5</a>).</li>
+  <li>Whether a degraded SSD needs copy mode's lanes and probes in a scan (<a href="#order">5.5</a>).</li>
+  <li>Access times on macOS: report and accept (built), or refuse to scan a volume that isn't mounted noatime unless a flag says to go ahead (<a href="#readonly">5.2.8</a>).</li>
+  <li>Hard links counted as one copy, with their paths marked (<a href="#duplog">5.12.3</a>).</li>
+  <li>A partial dup log on Ctrl-C (default: none) (<a href="#errors">5.14.5</a>).</li>
+  <li>The spill's default location, the system's temporary folder on the boot volume (<a href="#memory">5.10.9</a>).</li>
+  <li>The BLAKE3 values for the chunker's vectors, which Claude couldn't compute while drafting; Code pins them on Q's Mac after checking against RevFS (<a href="#cdc">5.6.8</a>).</li>
+  <li>Not for qclone, but worth RevFS's attention: its gear chunker tests the low 16 bits of a left-shifting hash, which depend only on the last 16 bytes (<a href="#cdc">5.6.4</a>). The scanner copies that exactly.</li>
+</ol>
+
+<h2 id="decisions">11. Decisions so far</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Decision</th><th>Q's reason, as relayed</th></tr></thead>
+<tbody>
+<tr><td>A duplication scan, and qclone is its home</td><td>qclone is "an rclone replacement that's smarter about source and destination."</td></tr>
+<tr><td>Strictly read-only</td><td>Q said it MUST be.</td></tr>
+<tr><td>One pass: chunk-level with RevFS's chunker, whole-file groups, and what else falls out cheaply</td><td>The chunk-level number predicts what RevFS would actually store.</td></tr>
+<tr><td><code>--duplog PATH</code>, one entry per distinct content with size, copies and every path; no file without the flag</td><td>"The number of times I have a copy of a file is often a signal that I use."</td></tr>
+<tr><td>Paths and names only in the dup log; the error file as today</td><td>qclone's existing rule: stdout, the status line and run logs never contain file names or paths.</td></tr>
+<tr><td>Read spinning disks in disk order</td><td>So a scan of a spinning drive doesn't thrash, as qclone's copy already avoids.</td></tr>
+<tr><td>State the performance facts and bound memory</td><td>Whole-file grouping can skip unique sizes; chunk-level reads every byte and needs an index, and a multi-TB scan mustn't exhaust RAM.</td></tr>
+<tr><td>No xattr writes, no records, no Finder tags, no part or marker files, no Touch ID or signing in the scanner</td><td>Read-only, as above.</td></tr>
+<tr><td>Refuse output paths inside the tree, compared by real directories</td><td>As qclone's copy-into-itself check does.</td></tr>
+<tr><td>In-memory hashing may be unkeyed BLAKE3, never written</td><td>October 18th: qclone gets its own owner-keyed sameness hash later; its key hierarchy isn't designed yet.</td></tr>
+<tr><td>Out of scope: RevFS's live copy count, any deleting or deduplicating action, cloud remotes, history across scans</td><td>Each is a separate item or not wanted here.</td></tr>
+</tbody></table></div>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qclone v7.3 as built</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#5f6368; --bg:#ffffff; --code:#f4f4f6; --rule:#d9d9de; --accent:#0a5bd3; --warn:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e8e8ea; --muted:#a1a1a8; --bg:#161618; --code:#232327; --rule:#38383d; --accent:#6aa5ff; --warn:#ff8a80; } }
+  body { font: 16px/1.55 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--fg); background: var(--bg); max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.8rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.3rem; margin-top: 2.2rem; border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
+  h3 { font-size: 1.05rem; margin-top: 1.4rem; }
+  .meta { color: var(--muted); margin-top: 0; }
+  code, pre { font: 14px/1.45 ui-monospace, Menlo, monospace; background: var(--code); border-radius: 4px; }
+  code { padding: 0 .25em; }
+  pre { padding: .7rem .9rem; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: 15px; }
+  th, td { border: 1px solid var(--rule); padding: .35rem .5rem; text-align: left; vertical-align: top; }
+  th { background: var(--code); }
+  .note { border-left: 3px solid var(--accent); padding: .2rem .8rem; color: var(--muted); }
+  .warn { border-left: 3px solid var(--warn); padding: .2rem .8rem; }
+</style>
+</head>
+<body>
+
+<h1>qclone v7.3, as built</h1>
+<p class="meta">2026-10-19 &middot; repo <code>~/proj/qrux/qclone</code> (github.com/qrux/qclone) &middot; describes <code>main</code> as of the
+commit that adds this document &middot; not yet released (the Homebrew tap still serves 0.1.0) &middot; written by the Claude Code
+session that built it</p>
+
+<p class="note">Built from <a href="../spec/qclone-v7.3.html">qclone-v7.3.html</a>, which supersedes v7, v7.1 and v7.2 in full (all
+four are copied into <code>docs/spec/</code>; none of the earlier three was built). Everything in
+<a href="qclone-v6.2-built.html">qclone-v6.2-built.html</a> still holds for copying, unless this document or the spec's section 6
+says otherwise. One amendment from Q, given with the request, overrides the spec: <b>--help and --version are the only
+exceptions to "nothing on stdout"</b>; both print to stdout and exit 0, so the release script and Homebrew's test read the
+version; everything else stays on /dev/tty, and stderr is unchanged. Code, on <code>main</code>, in order: <code>4a49bfb</code>
+(the chunker), <code>e3bd1e2</code> (copy mode without records; output; exit codes), <code>93509e7</code> (internal/dispatch,
+extent.Map, xattr's l calls, xattrnames), <code>366fb89</code> (the scan, the study, the record removal), <code>b23386a</code>,
+<code>9b86a77</code> (tests, and the fixes they found), <code>6c07166</code>, <code>e3c4038</code>, <code>2ae908a</code> (make
+targets, README, finishing touches).</p>
+
+<div class="note"><p><b>In short:</b> <code>qclone --scan</code> reads one or more trees, strictly read-only, and reports how much
+of their data is duplicated: by whole files, and by the chunks RevFS will store (FastCDC at NC-2, 16/64/256 KiB, pinned and
+checked against every vector in 5.8.9 and a C reference). Hard links and clones count as copies but waste only what they don't
+share on disk, edited clones included. <code>--duplog</code> writes the ground truth as JSON Lines, partial when stopped; three
+shipped jq queries list it, and the table check matches. <code>--mask-study</code> compares six mask candidates, numbers only.
+<code>--remove-revfs-xattrs</code> counts v6.2's hash records and with <code>--apply</code> removes them. Copy mode no longer
+writes, reads or copies records, signs nothing, and has no <code>qclone-sign</code>. Everything qclone shows goes to /dev/tty;
+every refusal has its own exit code. 201 tests (v6.2 had 130), all passing under <code>make test</code>.</p></div>
+
+<h2>1. What was asked</h2>
+<p>"qclone-7.3: build it from the spec", plus Q's amendment above. The spec's build order (section 11) was followed: the
+chunker first (with a background agent, since it stands alone), then copy mode's records and signing removed, exit codes and
+output, the moves of 5.2.10, the record-removal mode, then the scan, the study, the clone check and the reporting, then the
+tests of section 10 (two of the five test areas written by background agents, each confined to its own test files, reporting
+bugs instead of fixing them).</p>
+
+<h2>2. What was built</h2>
+<table>
+<tr><th>Piece</th><th>Where</th><th>What it does</th></tr>
+<tr><td>FastCDC</td><td><code>internal/cdc</code>, <code>testdata/</code></td><td>5.8 exactly: RevFS's splitmix64 gear table, spread masks,
+the six study candidates, a streaming chunker that skips the first 16 KiB of each chunk (2.2 GB/s on the M2 Max), the vectors
+V1&ndash;V7, and the BLAKE3 names of every vector's chunks, pinned on this Mac. <code>cdc-vectors.sh</code> diffs a C reference
+written from the spec against the Go.</td></tr>
+<tr><td>The dispatcher</td><td><code>internal/dispatch</code></td><td>Moved out of <code>copier</code> (5.2.10): regions, lanes,
+tries, probes, queue calibration, chunk sizing, stuck marking, the tuners. Copy mode plugs in through <code>dispatch.Caller</code>
+and its ordered writer through <code>dispatch.Ahead</code>; the scan through the same Caller and an <code>Eligible</code> hook
+(the hold).</td></tr>
+<tr><td>Moves</td><td><code>internal/errlog</code>, <code>internal/nocache</code>, <code>plan.Under</code>, <code>extent.Map</code></td>
+<td>Copy mode's error log and noCache, unchanged; <code>Map(f, size, sync)</code> keeps Linux's extent flags and never asks for a
+flush when <code>sync</code> is false; <code>Of</code> is as before.</td></tr>
+<tr><td>Attributes</td><td><code>internal/xattr</code>, <code>internal/xattrnames</code></td><td>Linux moves to llistxattr,
+lgetxattr, lsetxattr, lremovexattr by raw syscall; <code>xattrnames.List</code> lists names and nothing else.</td></tr>
+<tr><td>Output and exit codes</td><td><code>internal/exit</code>, <code>internal/tty</code>, <code>ui.ShellQuote</code>,
+<code>cmd/qclone/out.go</code></td><td>The codes of 5.20; the refusal type; /dev/tty opened O_WRONLY|O_NOCTTY|O_CLOEXEC and used
+only if it's a terminal; the quoting of 5.17.8; <code>refuse</code> (the only writer of stderr) and <code>toStdout</code> (the
+only writer of stdout: --help and --version).</td></tr>
+<tr><td>Copy mode</td><td><code>internal/copier</code>, <code>cmd/qclone/main.go</code></td><td>Section 6: no records, no
+signing, skip by size and time; --verify with unkeyed BLAKE3 in memory; the display, --plain and the summary on /dev/tty only;
+plan's typed refusals naming arguments by position.</td></tr>
+<tr><td>The scan</td><td><code>internal/scan</code> (about 7,000 lines with tests)</td><td>Section 5: the FS seam, the start-up
+refusals, <code>plan.WalkFS</code>, the record count by name, disk groups, the spinning reader and the SSD reader, streams through
+the chunkers, the sharded index and the owner rule, the clone check, groups and tables, the dup log, the summary, the study.</td></tr>
+<tr><td>Record removal</td><td><code>internal/cleanup</code></td><td>Section 7.</td></tr>
+<tr><td>Queries</td><td><code>queries/duplog/</code></td><td>The five jq programs of 5.16, as written there.</td></tr>
+<tr><td>Make targets</td><td><code>Makefile</code></td><td><code>scan</code>, <code>mask-study</code>, <code>cdc-vectors</code> new;
+<code>survey</code> under script(1); <code>sign-bench</code> and <code>mtime-probe</code> gone; <code>test</code> in two steps
+(section 6).</td></tr>
+</table>
+
+<h2>3. How it works now</h2>
+<h3>3.1 A scan</h3>
+<ul>
+<li><b>Before anything is read</b> (<code>scan.Prepare</code>): each ROOT is a folder that opens (15), none inside another (14,
+by identity); the outputs aren't inside a tree (11), don't exist (12), and their folders exist (13); each ROOT's volume is
+noatime or read-only, unless --ignore-noatime (10, one block per mount point with the remount command); the disk groups and
+profiles are found, and the budget and hold settled (17). Then the dup log or mask-stats file is created, O_EXCL|O_NOFOLLOW,
+0600, through <code>createOutput</code>, the one place the scan package opens anything for writing.</li>
+<li><b>The walk</b>: depth first, byte order, every folder opened O_NOFOLLOW and checked with fstat; symlinks counted, never
+followed; other file systems not entered (with --cross-mounts, only if noatime); hard links joined to their first path;
+dataless files counted and never opened; each entry's attribute names listed for the record count. A ROOT that's a link to a
+folder is followed, and the folder's own names are listed.</li>
+<li><b>Groups</b>: one per disk (devstat's whole-disk name; a simulated disk by identity; unknown disks share one group).
+Groups run at the same time; within a group each ROOT is walked and read before the next is walked.</li>
+<li><b>A spinning disk</b>: the ROOT's walk finishes, with each file's extents; files sorted by their first byte's device
+offset (unmapped ones after, in walk order); 1 MiB reads, three in flight, adjacent across files. A read past 500 ms, or an
+error, defers its file (its partial state dropped); deferred files are read once more at the end, one read at a time.</li>
+<li><b>An SSD</b>: files enter the dispatcher in hash order as the walk finds them; copy mode's heuristics run unchanged, with
+the scan's control loop stepping the tuners every 20 ms. Each read gets its own buffer; bytes ahead of a file's cursor wait in
+the hold. A read near its file's cursor (within 4 reads) is always eligible; any other only while held + in flight + it fit in
+H &minus; open files &times; 4 &times; read size. The dispatcher opens at most N = min(1,024, H &divide; (4 &times; read
+size)) files.</li>
+<li><b>Chunks</b>: bytes in file order go through the chunker on the delivering goroutine; chunk names are BLAKE3'd by a pool
+of GOMAXPROCS workers over the read buffers themselves (no copy). When a file passes its after-read check (fstat's size,
+mtime and ctime as the walk saw them, and no short read), its content id is made from its chunks and the chunks are applied to
+the index by 5.11.8's rule, under each shard's lock.</li>
+<li><b>The end</b>: reads stopped, the counts frozen; for a complete scan, the clone check; then contents grouped by size and
+content id, waste by 5.11, the tables, the totals; the dup log written in one pass, fsynced, closed; the summary on the
+terminal.</li>
+</ul>
+<h3>3.2 Stops</h3>
+<p>The first Ctrl-C (or SIGTERM, SIGHUP) stops reading; reads in flight finish; the log is written, marked partial; exit 130.
+The second stops waiting for reads in flight (and nothing is applied after the counts are frozen); the third exits at once,
+leaving the log without a footer. The memory budget stops it the same way, exit 3. A panic puts its trace in the error file,
+leaves the dup log empty, and exits 4.</p>
+
+<h2>4. Choices the spec left open, and how they were settled</h2>
+<table>
+<tr><th>Open question (spec 12)</th><th>As built</th></tr>
+<tr><td>1. --help and --version on /dev/tty?</td><td><b>Settled by Q's amendment</b>: stdout, exit 0, with or without a
+terminal. So 5.20.4's changes to the Homebrew test and release.sh weren't made (they still read stdout); the help text's
+paragraph before "Exit status" says so instead of "this help included"; the source check allows os.Stdout in
+<code>toStdout</code> only.</td></tr>
+<tr><td>2. A count-only removal on a read-only volume</td><td>Refused (18), the default.</td></tr>
+<tr><td>3. Mount points on stderr</td><td>The mount point, quoted, the default.</td></tr>
+<tr><td>4. Silence with no terminal</td><td>No exit code of its own; exit 1 as now.</td></tr>
+<tr><td>5. The clone check in a partial log</td><td>Skipped: non-originals on cloning file systems are null and counted as
+wasted; clone_check "not-run".</td></tr>
+<tr><td>6. Logging --survey and --scan from make</td><td>script(1) under cleanlog, the default.</td></tr>
+<tr><td>7. The mask-stats file on a stop</td><td>Kept, marked partial, verdict "none partial", as specified.</td></tr>
+</table>
+<p>Other choices the build made:</p>
+<ul>
+<li><b>Refusal ordering</b> when several apply: usage, then ROOTs (15, 14), outputs (11, 12, 13), access times (10), the hold
+(17), and last the creation of the outputs (13).</li>
+<li><b>Bad flag values</b>: Go's flag package names the value in "invalid value" errors; those are reworded to
+"--readers: bad value" so no line repeats a value. "flag provided but not defined" stays.</li>
+<li><b>The mode switch</b> (16): every flag belongs to the modes that take it; a flag given in another mode is refused, naming
+the mode it goes with when there's one. --survey now refuses copy flags it used to ignore.</li>
+<li><b>CPU-bound</b>: the process used more than 80% of every core over the scan (getrusage), shown in the summary and the
+study's <code>bound</code>.</li>
+<li><b>"How often a read waited for room in the hold"</b> counts the times the eligibility test said no, which can count one
+read more than once; it shows whether the hold limited anything, not an exact number of reads.</li>
+<li><b>The status block</b> is plain text redrawn in place, with bold labels when color is on; per disk group the profile,
+files and bytes read of found, rate, W R Q and slow regions (SSD), stalls and deferred files and the index estimate (HDD),
+the hold, and the problem state.</li>
+<li><b>The error file</b> uses copy mode's errlog with an opener that goes through <code>createOutput</code>, so it's created
+exclusively, 0600, never through a link, checked again at the first error. Notes create it too.</li>
+</ul>
+
+<h2>5. Where the build departs from the spec</h2>
+<ul>
+<li><b>The clone check's set S</b> (5.10.10) is built as a sweep over the device's extents sorted by physical start, not an
+ordered map filled in canonical order. Each stretch of the device belongs to the smallest canonical key over it, and every later
+extent over it is shared there: the same answer as S, in O(n log n), without a tree Go doesn't have. Its memory still counts
+against the budget and is freed after each device.</li>
+<li><b>An index entry</b> keeps its owner as a 4-byte file id, not the 8-byte canonical key: 32 bytes an entry instead of 36,
+the key looked up from the file table, which needs no lock.</li>
+<li><b>Paths in memory</b> (5.13.6 says paths are kept only with --duplog): every file keeps its first path in walk order
+always, since the readers open files by path after the walk (a spinning disk) or after the queue (an SSD), and the clone check
+opens them again; and its first path in byte order, which its rows and waste go to. With --duplog every path is kept.</li>
+<li><b>A stall on a spinning disk</b> defers the reads in flight behind it too, since they stall together; a test with one
+weak spot sees one to three files deferred, all read in the second pass.</li>
+<li><b>make mask-study</b> is wrapped in cleanlog (with script(1)), where 5.21.9 says it needn't be: Q's standing rule is that
+every logged target uses the project's log tool, and the mask-stats file is still written to <code>_logs/</code> as the
+spec says.</li>
+<li><b>make test</b> runs <code>internal/copier</code>'s tests first, alone, then the rest. Two copier tests time a simulated
+drive in milliseconds, and with the scan's CPU-heavy tests beside them one run in three failed
+(<code>TestQueueMeasured</code>). Alone they pass every time, before and after the dispatcher's move. About 1&frac12; minutes
+in all.</li>
+<li><b>10.2's edited clone</b> is said to share 1 MiB &minus; 4 KiB. On this Mac's APFS, rewriting 4 KiB copies a 16 KiB block,
+so it shares 1 MiB &minus; 16 KiB; the tests check against what the extents say, not the spec's figure.</li>
+<li><b>10.3's ACL</b> is taken from one <code>ls -lRea</code> of the tree per snapshot (a test file can't use cgo for
+<code>acl_get_link_np</code>).</li>
+<li><b>10.9's head travel</b> (1.5 sweeps) is checked on files in one piece: the scan reads a file whole, so each extra piece
+of a fragmented file costs a seek there and back, which 5.7.4 accepts.</li>
+<li><b>Copy mode's existing tests</b>: four that reached into dispatcher internals now ask the dispatcher
+(<code>e.d.SetQueue</code>, its Stats, its slow tuner, <code>dispatch.CalibrateBudget</code>); three pure dispatcher tests
+(breadthFirst, the reserve, the lane's choice) moved to <code>internal/dispatch</code>; the record tests were replaced by
+10.15's. <code>extent</code>'s merge test gained the new Flags field in its literals.</li>
+<li><b>plan.Under</b> now also walks up the path with its symlinks resolved (5.4.2 says symlinks in the path can't slip past
+the check; as written, a link to a folder inside a tree, reached from outside, did). This makes copy mode's into-itself check
+stricter in the same case.</li>
+</ul>
+
+<h2>6. Findings Q should know about</h2>
+<div class="warn"><p><b>By default a scan of an SSD is refused on a typical Mac.</b> The budget's default is copy mode's
+<code>sysmem.Default()</code>: the smaller of free memory and half of available. macOS keeps "free" small (here, 0.6 GB with 36
+GB available), so the default is under the 1.25 GB the SSD hold needs, and <code>qclone --scan</code> exits 17 unless
+<code>--buffer</code> is given. This is the spec's default meeting decision G, not a bug, so it's built as written; the
+README and the make targets say to give <code>--buffer</code> (8G, say). Changing the default (to half of available memory,
+for one) is Q's call.</p></div>
+<ul>
+<li><b>The 1 GiB chunking figure in 5.8.6</b> (14,387 chunks, 74,633 bytes average) doesn't reproduce: the Go package and the C
+reference both give 14,360 chunks and 74,773 bytes on 1 GiB of seed-0 splitmix64 output, and the exact expectation from the cut
+probabilities is 74,785 bytes. The spec's figure was most likely taken on other input; the test pins 14,360.</li>
+<li><b>cleanlog redacts a rate's unit</b>: in <code>make scan</code>'s log, "198 kB/s" comes out as "198 asset:56b82963",
+since treeflow's path detector takes "kB/s" for a path. The figure is still there; only the unit is lost. Not changed here
+(treeflow's tool).</li>
+<li><b>make test's runlog footer warns</b> "lines look private": the lines are Go's own <code>ok qclone/internal/...</code>
+package names, which look like paths. Nothing private is in them.</li>
+<li><b>Bugs the tests found and the build fixed</b>: the scan never stepped its dispatchers (no stuck marking, no tuning);
+an output reached through a link into a tree wasn't refused (scan and record removal alike); a ROOT given as a link had the
+link's attributes counted and removed, not the folder's; the scan's file seam named write flags (only to mask them);
+<code>-X main.testHook=panic</code> didn't make a copy panic; the disks' counters were polled only with a terminal; ROOTs on one
+disk weren't read one after another.</li>
+</ul>
+
+<h2>7. What was verified, and how</h2>
+<ul>
+<li><b>make test</b>: go vet, then 201 tests with the race detector, all passing (97 s). The scan package was run about eight
+times over the session after its last changes, and the copier package three times on its own, to look for flaky tests; the one found is the load-sensitive
+<code>TestQueueMeasured</code> above.</li>
+<li><b>Linux</b>: <code>go vet</code> passes for linux/amd64 and linux/arm64 on every package. No test has run on Linux.</li>
+<li><b>Section 10, item by item</b>:
+<ul>
+<li>10.1, 10.2, 10.3, 10.5 (read-only): the fixture of 10.2 (every item, the non-UTF-8 name on Linux only, chflags uchg on
+everything), snapshots before and after a full scan, a files-only scan, a study, a stopped scan and one at a 1 MiB budget on
+the simulated spinning disk: identical in every field but access time; the parent's listing unchanged; no file but the
+allowed outputs. The recorder fails on any write flag in the fixture, any open of the FIFO, a link's target or the watched
+folder, and any O_NOATIME.</li>
+<li>10.4: go/ast checks of the scan, dispatch, xattrnames and cleanup packages, and of every package's stdout and stderr
+(os.Stdout only in toStdout, os.Stderr only in refuse, no fmt.Print*).</li>
+<li>10.6, 10.7: the noatime block quoted three ways (plain, with a ', with a control byte), both forms of the command, the
+cross-mount case; every scan refusal; 58 command-line refusal cases.</li>
+<li>10.8: fake qclone-sign and smartctl on PATH never start, for copy, scan, files-only, study, removal.</li>
+<li>10.9, 10.10: disk order, head travel, the stall and its second pass, the degraded SSD's lanes with N = 4 and the hold under
+H, an unreadable sector as one error, several roots on one disk and on two (with a delayed group), the same log every time.</li>
+<li>10.11: every footer count against a slow reimplementation (filepath.Walk, SHA-256, brute-force physical overlap), with 1, 4
+and 32 readers and a shuffled completion order; the log identical across them.</li>
+<li>10.12: the dup log and a partial one, with the three queries, the empty-log error and the table check (jq 1.8.2).</li>
+<li>10.13, 10.16, 10.21: runs with no controlling terminal (setsid) and with a pseudo-terminal opened by hand, for every mode;
+stdout empty but for --help and --version; the escape-holding root quoted; the records command for one root and three.</li>
+<li>10.14: the cdc vectors (agreeing with the C reference); 10.15: copy mode without records; 10.17: record removal in full;
+10.18: the study's grammar, its numbers against a slow count, its partial files, the winner rule; 10.19: every reachable exit
+code and the help text against a golden copy; 10.20: the clone check.</li>
+</ul></li>
+<li><b>By hand</b>: <code>make scan</code> on a scratch folder (the log gets the summary through script(1));
+<code>make cdc-vectors</code>; a scan, a files-only scan, a study and both removal runs on a small tree, with an APFS clone, a hard
+link and records.</li>
+</ul>
+<h3>Not verified: the measurements, which need Q</h3>
+<p>The spec's <i>measure</i> items (5.7.3, 5.8.8, 5.13.4&ndash;5, 11.13). Each is a make target, logged to <code>_logs</code>:</p>
+<ul>
+<li><b>The mask study on the internal-disk folder</b>: <code>make mask-study DIR=/path/to/the/folder BUFFER=8G</code> (with
+<code>IGNORE_NOATIME=1</code> if its volume isn't mounted noatime, which the startup volume usually isn't); the block lands in
+<code>_logs/mask-study-&lt;stamp&gt;.txt</code>. On the external disk, by hand, as the README says, with the installed
+qclone: <code>qclone --mask-study --buffer 8G /Volumes/SomeDisk/study-folder</code>. 5.21.8's rule over both reports decides
+whether the masks change.</li>
+<li><b>A scan of a real folder of a few hundred GB</b>: <code>make scan DIR=/path BUFFER=8G</code>. Its summary gives the
+pipeline's rate and whether it was CPU-bound, the average chunk, the memory peak, and on an SSD the hold's peak.</li>
+<li><b>The hold on a degraded drive</b>, if one is to hand: the same target on it.</li>
+</ul>
+
+<h2>8. Open issues and next steps</h2>
+<ul>
+<li><b>The default budget</b> (section 6).</li>
+<li><b>Release</b>: nothing in packaging needed the spec's script(1) change (the amendment), and the formula no longer builds
+qclone-sign. Not yet through <code>make release</code> and <code>make brew-check</code>.</li>
+<li><b>Linux</b> has never run a test.</li>
+<li><b>RevFS</b> still has its old gear chunker; <code>make cdc-vectors</code> will diff it once its FastCDC lands.</li>
+<li><b>The scan's colors</b> are only bold labels, not copy mode's palette.</li>
+</ul>
+
+<h2>9. Assets</h2>
+<ul>
+<li><code>docs/spec/qclone-v7.html</code>, <code>qclone-v7.1.html</code>, <code>qclone-v7.2.html</code>,
+<code>qclone-v7.3.html</code>: the specs, copied from the project folder.</li>
+<li><code>docs/built/qclone-v6.2-built.html</code>: the previous as-built.</li>
+</ul>
+</body>
+</html>
