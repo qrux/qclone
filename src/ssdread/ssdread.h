@@ -60,7 +60,7 @@ typedef struct {
 	int open_cap;     /* most files open at once; 0: max(4 x workers, max_target), at most 256 */
 	int window;       /* most reads in one file's window; 0: 8 */
 	int pool;         /* buffers in the pool; 0: open_cap x window + workers */
-	size_t read_size; /* 0: 128 KiB */
+	size_t read_size; /* 0: 512 KiB (measured: see ssdread.c) */
 	int target;       /* reads in flight to aim for at first; 0: 8 */
 	int max_target;   /* the most the target may become (reader threads); 0: 128 */
 	int64_t stall_ns; /* a file's cursor still this long: a stall; 0: 5 s */

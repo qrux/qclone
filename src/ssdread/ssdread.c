@@ -1,7 +1,11 @@
 /* ssdread.c: see ssdread.h.
  *
  * One mutex guards all of the reader's state; reads, opens and the
- * consumer run outside it. Reader threads (as many as the target can reach)
+ * consumer run outside it. A read finishing, a buffer coming back, a file
+ * opened or queued each makes room for about one more read, so each wakes
+ * one reader (a broadcast to all of them at every event, tens of thousands
+ * a second, cost more CPU than the chunking); a change of target, a file
+ * finishing, a stop or the end wake them all. Reader threads (as many as the target can reach)
  * pick the next thing to do under the lock by the order in ssdread.h, do it
  * unlocked, and come back. Workers take files from the ready list. A watch
  * thread looks for stalls and slow reads.
@@ -395,7 +399,7 @@ static void issue_and_read(ssdread *r, rfile *f, rfvec *done)
 	s->state = SL_DONE;
 	if (got > 0)
 		r->bytes_read += (uint64_t)got;
-	pthread_cond_broadcast(&r->c_read);
+	pthread_cond_signal(&r->c_read);
 	if (got < 0) {
 		/* End the file before letting go of the lock: another of its reads
 		 * may fail meanwhile and finish it, and f is not ours to touch after
@@ -458,7 +462,7 @@ static void do_open(ssdread *r, rfile *f, rfvec *done)
 	}
 	if (f->size == 0) /* opened, recorded and closed without a read */
 		end_file(r, f, SSR_DONE, NULL, done);
-	pthread_cond_broadcast(&r->c_read);
+	pthread_cond_signal(&r->c_read);
 }
 
 static void *reader_main(void *arg)
@@ -536,7 +540,7 @@ static void *worker_main(void *arg)
 				f->stall_told = false;
 				r->stalled_now--;
 			}
-			pthread_cond_broadcast(&r->c_read);
+			pthread_cond_signal(&r->c_read);
 			if (!ok) {
 				f->in_worker = false;
 				end_file(r, f, SSR_DROPPED, NULL, &done);
@@ -674,8 +678,12 @@ ssdread *ssdread_new(const ssdread_opts *o)
 		r->o.max_target = 128;
 	if (r->o.window <= 0)
 		r->o.window = 8;
+	/* 512 KiB reads: on the M2 Max's internal SSD a scan reaches 95% (Toeplitz)
+	 * and 97% (Goldilocks) of the CPU ceiling with them, against 82% and 90%
+	 * with 128 KiB, where the readers' system calls and wakeups take cycles
+	 * from the workers; 1 MiB gains nothing and doubles the pool. */
 	if (r->o.read_size == 0)
-		r->o.read_size = 128 << 10;
+		r->o.read_size = 512 << 10;
 	if (r->o.open_cap <= 0)
 		r->o.open_cap = QC_MIN(256, QC_MAX(4 * r->o.workers, r->o.max_target));
 	if (r->o.pool <= 0)
@@ -733,7 +741,7 @@ void ssdread_push(ssdread *r, void *file, uint64_t size)
 		else
 			r->q_head = f;
 		r->q_tail = f;
-		pthread_cond_broadcast(&r->c_read);
+		pthread_cond_signal(&r->c_read);
 	}
 	pthread_mutex_unlock(&r->m);
 }

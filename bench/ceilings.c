@@ -135,9 +135,9 @@ static bool c_discard(void *ctx, void *file, const uint8_t *b, size_t n, uint64_
 }
 
 static atomic_int stalls_seen;
-static void c_stall(void *ctx, void *file, const char *rec)
+static void c_stall(void *ctx, void *file, const char *name, const char *rec)
 {
-	(void)ctx, (void)file, (void)rec;
+	(void)ctx, (void)file, (void)name, (void)rec;
 	atomic_fetch_add(&stalls_seen, 1);
 }
 
@@ -183,8 +183,8 @@ static void *cpu_worker(void *arg)
 	blake3_hasher_init(&h);
 	uint8_t name[32];
 	int64_t t0 = mono_ns();
-	/* in 128 KiB pieces, as the reader hands them over: chunk and name */
-	size_t piece = 128 << 10;
+	/* in 512 KiB pieces, as the reader hands them over: chunk and name */
+	size_t piece = 512 << 10;
 	for (size_t off = 0; off < j->n; off += piece) {
 		size_t m = QC_MIN(piece, j->n - off);
 		const uint8_t *b = j->data + off;

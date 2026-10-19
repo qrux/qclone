@@ -406,7 +406,7 @@ void scan_bounds_header(scan *s, int ssds)
 {
 	int w = scan_workers(s);
 	int cap = QC_MIN(256, QC_MAX(4 * w, 64));
-	int64_t rs = s->opt.chunk > 0 ? s->opt.chunk : (128 << 10);
+	int64_t rs = s->opt.chunk > 0 ? s->opt.chunk : (512 << 10);
 	int64_t pool = (int64_t)(cap * 8 + w) * rs;
 	int64_t bound = s->budget + (int64_t)ssds * pool + SCAN_MIN_BESIDE;
 	char *l = xasprintf("bounds: %d workers; per SSD, open files %d and hold %lld bytes (%d x 8 reads + %d, "
