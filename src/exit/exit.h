@@ -17,7 +17,7 @@ enum {
 	EXIT_INTERNAL = 4,   /* stopped by an internal error (a crash) */
 	EXIT_NOATIME = 10,   /* a ROOT's volume isn't mounted noatime or read-only */
 	EXIT_INSIDE = 11,    /* an output would be inside a folder given */
-	EXIT_EXISTS = 12,    /* --duplog or --create-fastcdc-mask-stats names something that exists */
+	EXIT_EXISTS = 12,    /* --duplog or --create-mask-stats names something that exists */
 	EXIT_CREATE = 13,    /* an output can't be created */
 	EXIT_NESTED = 14,    /* one ROOT is inside another */
 	EXIT_NOTDIR = 15,    /* a ROOT (or --survey's folder) isn't a folder, or can't be opened */
