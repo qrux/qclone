@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qclone v8 as built</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#5f6368; --bg:#ffffff; --code:#f4f4f6; --rule:#d9d9de; --accent:#0a5bd3; --warn:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e8e8ea; --muted:#a1a1a8; --bg:#161618; --code:#232327; --rule:#38383d; --accent:#6aa5ff; --warn:#ff8a80; } }
+  body { font: 16px/1.55 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--fg); background: var(--bg); max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.8rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.3rem; margin-top: 2.2rem; border-bottom: 1px solid var(--rule); padding-bottom: .2rem; }
+  h3 { font-size: 1.05rem; margin-top: 1.4rem; }
+  .meta { color: var(--muted); margin-top: 0; }
+  code, pre { font: 14px/1.45 ui-monospace, Menlo, monospace; background: var(--code); border-radius: 4px; }
+  code { padding: 0 .25em; }
+  pre { padding: .7rem .9rem; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: 15px; }
+  th, td { border: 1px solid var(--rule); padding: .35rem .5rem; text-align: left; vertical-align: top; }
+  th { background: var(--code); }
+  .note { border-left: 3px solid var(--accent); padding: .2rem .8rem; color: var(--muted); }
+  .warn { border-left: 3px solid var(--warn); padding: .2rem .8rem; }
+</style>
+</head>
+<body>
+
+<h1>qclone v8, as built</h1>
+<p class="meta">2026-10-20 &middot; repo <code>~/proj/qrux/qclone</code> (github.com/qrux/qclone) and the new
+<code>~/proj/qrux/qachunk</code> (no remote yet) &middot; describes <code>main</code> of both as of the commit that adds this
+document &middot; not yet released (the Homebrew tap still serves 0.1.0) &middot; written by the Claude Code session that built
+it</p>
+
+<p class="note">Built from <a href="../spec/qclone-v8.html">qclone-v8.html</a> (draft, revision 1, copied into
+<code>docs/spec/</code>), which carries v7.3 forward except for the scan's reading. Chk-PHTE's construction is taken from RevFS
+v6.1's W4 (Q pointed to it; the qclone spec defers to "the RevFS v6 prep doc, section 6e", which this session couldn't reach),
+and the qclone-v8-prep doc was read for context. Everything in <a href="qclone-v7.3-built.html">qclone-v7.3-built.html</a> and,
+for copying, <a href="qclone-v6.2-built.html">qclone-v6.2-built.html</a> still holds, unless this document says otherwise.
+Code, on qclone's <code>main</code>, in order: <code>515e440</code> (C scaffolding), <code>310bf73</code> (the healthy reader),
+<code>1074503</code>, <code>5728094</code> (the leaf and middle packages), <code>9adadb7</code> (the ceilings harness),
+<code>e8d260c</code> (the scan), <code>9e68e01</code> (copy mode, record removal, the scan on the healthy reader),
+<code>bde6622</code> (make targets, release, README), <code>6a8f1db</code> (the reader's wakeups and read size),
+<code>614a3c0</code> (the command), <code>f4bd535</code> (Go retired), <code>f1265ae</code> (vendor sync). On qachunk's
+<code>main</code>: <code>c28dd2d</code>, <code>a2c462b</code>.</p>
+
+<div class="note"><p><b>In short:</b> qclone is now C. The scan reads a healthy SSD front to back with a fixed buffer pool and
+workers on the performance cores, and on Q's internal SSD it scans at <b>93% (Goldilocks) and 94% (Toeplitz) of the lower
+ceiling</b>, which is the processor's, with all 8 performance cores 97&ndash;99% busy, 325 MB resident and no stall. Chunking is
+Chk-PHTE in a new library, <code>qachunk</code>, which RevFS now links too; its cuts match Borg 2.0's own C kernels byte for byte.
+Both universal hashes are built and measured; the decision matrix (section 5) recommends <b>Toeplitz</b>, about 1.6&times; the
+scan rate of Goldilocks. Copy mode, the record removal, the survey and the command are ported with behavior unchanged; 292 tests
+(Go's, ported, plus new ones for v8) pass under ASan and UBSan, and under TSan; Linux x86-64 and arm64 compile. T1 at full size and
+T10 on the real data are Q's runs (section 9).</p></div>
+
+<h2>1. What was asked</h2>
+<p>"qclone-8.0 &ndash; build from spec." Before writing code, three things the spec couldn't settle went to Q, who answered:</p>
+<ul>
+<li>The shared library lives in a <b>sibling repo, named <code>qachunk</code></b> ("for the onomatopoeia").</li>
+<li>Chk-PHTE's details: Q pointed to RevFS v6.1. Its W4 leaves the universal hash open (its Q17); Q chose <b>"build both,
+measure, then pick"</b>.</li>
+<li><b>RevFS stays on its own chunker</b> until its v6 adopts the library (this session doesn't touch RevFS). In the event, the
+parallel RevFS v6.1 session adopted qachunk itself, and confirmed it reproduces the shared vectors through its own build.</li>
+<li>qachunk's log kind: <b>cleanlog</b>.</li>
+</ul>
+
+<h2>2. What was built</h2>
+<table>
+<tr><th>Piece</th><th>Where</th><th>What it does</th></tr>
+<tr><td>qachunk</td><td><code>~/proj/qrux/qachunk</code>, vendored at <code>vendor/qachunk</code></td><td>Chk-PHTE with two universal
+hashes behind one call (Goldilocks, Toeplitz), AES-128 on ARMv8 crypto instructions or AES-NI, a plain C fallback; the official
+BLAKE3 1.8.7 C library, unmodified; a streaming chunker whose cuts don't depend on buffer boundaries; shared test vectors;
+<code>make borg-check</code>, which compiles Borg 2.0.0b25's own kernels and diffs their cuts.</td></tr>
+<tr><td>The healthy reader</td><td><code>src/ssdread</code></td><td>Behaviors 1&ndash;5: front to back, windows from the cursor,
+the slot priority, the fixed pool with a reserved head buffer per file, the open-file cap, shortfall reasons, stall records.
+Knows nothing of paths or chunks.</td></tr>
+<tr><td>The scan's SSD reading</td><td><code>src/scan/healthy.c</code></td><td>A group starts on the healthy reader; R from the
+flying-reads tuner, which counts only intervals without a shortfall; on trouble, the move to the dispatcher (Behavior 7); the
+display's v8 lines; the bounds in the error file's header.</td></tr>
+<tr><td>The degraded fallback</td><td><code>src/dispatch</code> (<code>front_to_back</code>), <code>src/scan/ssd.c</code></td><td>Copy
+mode's dispatcher with a new option: a file's reads strictly in offset order, never more than a window past the caller's cursor;
+lanes, probes, queue calibration and the tuners as before. Off for copy mode.</td></tr>
+<tr><td>The rest of qclone, in C</td><td><code>src/*</code>, <code>src/cmd/*</code></td><td>Every Go package ported file by file
+with its tests, behavior and output text unchanged (golden help text; ui frames checked against files Go itself wrote).
+<code>docs/c-conventions.md</code> maps each Go file to its C one.</td></tr>
+<tr><td>The ceilings harness</td><td><code>bench/ceilings.c</code>, <code>make ceilings</code></td><td>Behavior 6 and the verdicts
+for T1, T3, T4 (with per-core busy time) and T5.</td></tr>
+<tr><td>Build</td><td><code>Makefile</code>, <code>tests/t.h</code></td><td>One test binary per module, each test in its own process;
+<code>make test</code> (ASan, UBSan), <code>make race</code> (TSan), <code>make linux-check</code> (zig cc), qachunk's vectors run
+through qclone's own build; the formula and <code>release.sh</code> build with <code>make binary</code>.</td></tr>
+</table>
+
+<h2>3. How it works now</h2>
+<h3>3.1 A healthy SSD</h3>
+<p>Files are queued as the walk finds them and opened in that order. A free read slot goes to (i) the head read of an open file
+that has none outstanding, oldest-opened first; (ii) opening a file, while fewer are open than workers; (iii) extending an open
+file's window, oldest first; (iv) opening a file. Reads are 512 KiB, at most 8 per file's window, the last one whatever is left;
+an empty file is opened and closed without a read. The pool is fixed at the start: open-file cap &times; 8 + workers buffers (520
+&times; 512 KiB = 260 MB with 8 workers). A non-head read or a new file needs a free buffer beyond those reserved for every open
+file's head read, so a full pool can't deadlock (tested down to one buffer).</p>
+<p>Eight workers (the performance cores; <code>--workers N</code> for more), at user-initiated QoS, take files whose next bytes
+are in, one worker per file at a time, and feed them to the file's stream, which chunks and names each chunk as its bytes pass
+(no hash pool, nothing kept past the cursor); the buffer goes back at once, and a file is closed in the step that consumes its last
+bytes. The control loop, every 20 ms, asks the reader whether a shortfall happened since its last look; if so the tuner is told
+it's starved and holds (the display: <code>FLYING 8, waiting: shortfall (workers behind)</code>), otherwise it measures as copy
+mode's does. A file whose cursor hasn't moved for 5 s gets one stall record, a note in the error file, never on stdout.</p>
+<h3>3.2 Trouble</h3>
+<p>Trouble is v7.3's problem state: a read that fails, a read longer than 500 ms, the disk's own error or retry counters moving.
+The group then moves to the dispatcher for the rest of the run: files not yet opened go to it (front_to_back), files being read
+finish where they are with 4 reads in flight and no stall watch (the drive isn't healthy), every file the walk finds after goes to
+the dispatcher. A recovered drive isn't promoted back.</p>
+<h3>3.3 Chunking</h3>
+<p>Per run, a fresh 32-byte key from the system's random source, never written. Borg's derivation: an AES-256-CTR keystream from
+the key gives the 16-byte AES key, then K (Goldilocks, by rejection) or the 2 KiB table (Toeplitz). At each position from the
+minimum on, the rolling digest of the last 64 bytes is encrypted (little-endian in bytes 0&ndash;7) and the cut taken where
+<code>(first 8 ciphertext bytes, little-endian) &amp; mask == 0</code>, right after the matching byte. Parameters: 16 KiB
+minimum, 256 KiB maximum, 16 mask bits at normalization level 2 (18 bits below 49,152 bytes, 14 above), mean 61,646 bytes. Chunk
+names are unkeyed BLAKE3-256; the content id is v7.3's.</p>
+
+<h2>4. Choices the spec left open, and how they were settled</h2>
+<table>
+<tr><th>Open item</th><th>As built</th></tr>
+<tr><td>Where the library lives, and its name</td><td><code>~/proj/qrux/qachunk</code> (Q). qclone builds it from a vendored copy
+(<code>make qachunk-sync</code>, <code>make qachunk-check</code>) so a release tarball is self-contained.</td></tr>
+<tr><td>Which universal hash (RevFS Q17)</td><td>Both built and measured (Q); Goldilocks is the default until Q picks
+(<code>QCLONE_CHUNKER=toeplitz</code> for measurements). Section 5.</td></tr>
+<tr><td>Splitting one very large file across cores (4.4)</td><td>Not built: one file is one core. With 8 or more files open
+(always, below the cap) every core has work; a scan of one huge file would run at one worker's rate (about 520 MB/s with
+Toeplitz).</td></tr>
+<tr><td>Small-file batching</td><td>Not built (v8 or later was open). No figures yet say it's needed.</td></tr>
+<tr><td>Whether 1.59 GB/s in Figure 1 was qclone's or the device's (5.6)</td><td>Both are now shown: <code>qclone X</code> and
+<code>device Y</code> on the source line.</td></tr>
+<tr><td>The mask study under AES</td><td>It runs (study 3): the same six masks on the cipher output word, normal size by Borg's
+formula. Whether it still applies is for Q's run (T10).</td></tr>
+<tr><td>Promotion back after recovery (7.3)</td><td>No, as the spec leans.</td></tr>
+<tr><td>Confirm the Go stall first</td><td>Left to the v8 stall watch (it found a real starvation in this build, 6.3).</td></tr>
+</table>
+<p>The spec's (C) items, as built: front to back always, healthy or degraded; the slot order of 3.1 (with (ii) added: more files
+while fewer than workers are open, the spec's "fewer files than needed to keep every worker fed"); open-file cap max(4 &times;
+workers, R) at most 256, with R's upper bound, 64, standing in at the start, since the pool must be sized before R is measured
+(so 64 with 8 workers, as in Figure 3); window 8 reads; one reserved buffer per open file; workers default to the performance
+cores, at user-initiated QoS; threads, with the index sharded by chunk name as v7.3 had it; stall time 5 s; the status screen as
+Figure 3; ceilings measured by a harness, not a flag; the 90% and 750% bars; shared vectors.</p>
+<p>Other choices this build made:</p>
+<ul>
+<li><b>Read size 512 KiB</b> (the spec's figure showed 128K, illustrative): measured, 6.2.</li>
+<li><b>R's tuner</b> is copy mode's W tuner, 4 to 64 reads, starting at 8 (or <code>--readers</code>), <code>--fixed</code>
+honored.</li>
+<li><b>Normalization</b>: Borg's (normal size 2<sup>16</sup> &minus; 2<sup>14</sup>), not v7.3's 64 KiB, so the vectors can be
+checked against Borg.</li>
+<li><b>The mask study's header</b> is now <code>--- qclone mask study 3 ---</code> (same 32 lines; chunker line names
+Chk-PHTE); the default candidate is low-nc2, first. <code>--create-mask-stats</code>, with the old name as an alias.</li>
+<li><b>Stall records</b> are notes in the error file (not counted as errors, no effect on the exit status), with every field
+Behavior 5 lists.</li>
+<li><b>The bounds</b> are a header line of the error file (<code>bounds: 8 workers; per SSD, open files 64 and hold ... ;
+resident memory bound ...</code>), so they appear whenever the file does; the resident bound is the budget plus the holds plus
+256 MiB.</li>
+<li><b>Padding</b>: qachunk has <code>qac_padded_len</code>, a stub returning the length (RevFS's Q18 is open); qclone never
+pads.</li>
+</ul>
+
+<h2>5. The universal hash: decision matrix (RevFS Q17)</h2>
+<p>All on the M2 Max, Q's internal SSD, uncached, 16.2 GB in 1,000 files, 8 workers.</p>
+<table>
+<tr><th>Criterion</th><th>Goldilocks</th><th>Toeplitz</th></tr>
+<tr><td>Chunking only, one core</td><td>502 MB/s</td><td>871 MB/s</td></tr>
+<tr><td>CPU ceiling, 8 workers (chunk + BLAKE3 from memory)</td><td>2.85 GB/s</td><td>4.34 GB/s</td></tr>
+<tr><td>CPU ceiling, all 12 cores</td><td>3.08 GB/s</td><td>5.10 GB/s</td></tr>
+<tr><td><b>qclone --scan</b></td><td><b>2.64 GB/s</b> (37% of the drive)</td><td><b>4.06 GB/s</b> (57% of the drive)</td></tr>
+<tr><td>Chunk + BLAKE3, one core, through RevFS's own build (the RevFS session's numbers, a busy machine)</td><td>401 MB/s</td><td>629 MB/s</td></tr>
+<tr><td>Collision bound</td><td>&le; 63/p &asymp; 2<sup>&minus;58</sup></td><td>2<sup>&minus;64</sup></td></tr>
+<tr><td>Fits the paper's proof (UHF + PRF)</td><td>yes (the paper's own)</td><td>yes</td></tr>
+<tr><td>Secret-indexed table lookups</td><td>none (tables indexed by plaintext)</td><td>none (indexed by plaintext)</td></tr>
+<tr><td>What the prep docs say</td><td>"a rolling polynomial hash": this one</td><td>&mdash;</td></tr>
+<tr><td>Borg's own advice</td><td>&mdash;</td><td>recommended (with rabin-aes) where fingerprinting matters</td></tr>
+<tr><td>Key material</td><td>8-byte K (and tables from it)</td><td>2 KiB table</td></tr>
+</table>
+<p><b>Recommendation: Toeplitz.</b> It scans 1.54&times; faster at the same CPU, with a tighter collision bound and the same
+security argument; the drive is far from the limit either way, so the hash's speed is the scan's speed. Goldilocks's only edge is
+that it's the paper's construction, which the prep docs' wording follows. Switching is one constant in each consumer (qclone's
+default in <code>src/scan/run.c</code>; RevFS records the choice per scope). qachunk keeps both until Q decides.</p>
+
+<h2>6. Findings Q should know about</h2>
+<h3>6.1 The October 19th stall, as v8 reads it</h3>
+<p>The v7.3 as-built (section 11) traced the Go stall to holes from failed or short reads meeting the dispatcher's references.
+v8's design removes the shape entirely: no read waits on an unissued one, every open file's head read has a buffer, and a file
+closes when its last bytes are consumed. The stall watch has found no stall on a healthy drive in any test or measurement.</p>
+<h3>6.2 Speed: two fixes the measurements found</h3>
+<table>
+<tr><th>Step</th><th>Goldilocks scan</th><th>CPU</th></tr>
+<tr><td>First build (every event woke all 64 reader threads)</td><td>0.99 GB/s</td><td>1070%</td></tr>
+<tr><td>One reader woken per event</td><td>2.49 GB/s (90%)</td><td>850%</td></tr>
+<tr><td>512 KiB reads instead of 128 KiB</td><td>2.64 GB/s (93%)</td><td>827%</td></tr>
+</table>
+<p>With 128 KiB reads, Toeplitz reached only 82% of its ceiling: the readers' system calls and wakeups took cycles from the
+workers on the same cores. Read size, Toeplitz/Goldilocks: 128 KiB 3.63/2.49 GB/s (127 MB resident), 256 KiB 4.04/2.59 (192 MB),
+512 KiB 4.20/2.70 (325 MB), 1 MiB 4.14/2.71 (593 MB). 512 KiB was taken.</p>
+<h3>6.3 The stall watch caught a real starvation in this build</h3>
+<p>In the first degraded-fallback test, files left on the healthy reader after the move got 2 reads in flight while the
+dispatcher's own reads queued ahead of them on the simulated drive: four files sat 5 s without a head read, and four stall records
+appeared. Fixed (4 reads, and the stall watch off once the drive isn't healthy, which is Behavior 5's own scope).</p>
+<h3>6.4 The page cache</h3>
+<p>On this Mac, <code>F_NOCACHE</code> doesn't evict pages already cached: a file just written read back at 18&ndash;19 GB/s with
+it. <code>msync(MS_INVALIDATE)</code> on a shared mapping does evict (then 3.5 GB/s at one stream). The harness evicts its own files
+that way before every measurement; the scan itself keeps v7.3's <code>F_NOCACHE</code> and never maps or invalidates Q's files.</p>
+<h3>6.5 Smaller things</h3>
+<ul>
+<li>RevFS's vendored <code>blake3_neon.c</code> differed from upstream 1.8.7 only in trailing whitespace; qachunk carries the
+pristine file (RevFS has since deleted its copy).</li>
+<li>The internal error hook is now an environment variable, <code>QCLONE_TEST_HOOK=panic</code> (Go's was a link-time setting),
+honored by release builds too: setting it makes qclone exit 4 on purpose. Harmless, but a release build need not honor it.</li>
+<li>Rosetta isn't installed here, so the AES-NI path of qachunk (Linux x86-64, and Intel Macs, which qclone doesn't target) has been
+compiled but never run.</li>
+<li>Agents porting the packages found real bugs in this build's shared code, fixed at the source: <code>u64map</code> never counted
+deleted slots (a lookup could spin forever), the dispatcher's stop read a file's regions after releasing it, two use-after-frees
+in the healthy reader (stress runs), errno text in C's wording rather than Go's, <code>QC_MAX</code> evaluating twice, and
+<code>src/dispatch/dispatch.h</code> shadowing Apple's <code>&lt;dispatch/dispatch.h&gt;</code> (now <code>-iquote</code>).</li>
+</ul>
+
+<h2>7. Where the build departs from the spec</h2>
+<ul>
+<li><b>Open-file cap at the start.</b> Behavior 3 computes it "from R and the worker count"; R is measured during the run, so the
+cap (and the pool) use R's upper bound, 64. The cap is 64 with 8 workers, never above 256.</li>
+<li><b>Behavior 2's order gains (ii)</b>, opening files while fewer are open than workers, ahead of extending windows, so that at
+a small R the reads don't all go to one or two files' windows while other workers have nothing (a design choice, implementing
+2.2's "fewer files open than are needed to keep every worker fed"; not measured against the order without it).</li>
+<li><b>Stall time and tuner honesty on the fallback</b>: after the move, the files left on the healthy reader aren't watched for
+stalls (the spec defines a stall on a healthy drive).</li>
+<li><b>The degraded test (T9) starts healthy.</b> v7.3's TestDegradedSSD ran the whole scan through the dispatcher; in v8 a group
+reaches the dispatcher only after trouble, so the test injects one read past the stall line and checks the fallback, the lanes,
+front-to-back reading and the bounds.</li>
+<li><b>Ported behavior with C differences</b> (each in its module's tests): an internal error now prints qc_fatal's line and a
+backtrace on stderr (Go's recovered panic printed nothing there); SIGQUIT's backtrace covers one thread and the process dies by
+the default action (exit 131), where Go dumped every goroutine and exited 2; the HDD simulator breaks queue ties first-come rather
+than at random; tags with an embedded NUL are refused; mkdemo's bytes differ (another generator; same sizes and names).</li>
+</ul>
+
+<h2>8. What was verified, and how</h2>
+<ul>
+<li><b>qachunk</b>: AES against FIPS-197; BLAKE3 against all 35 official vectors; every kernel (portable and ARMv8) against a slow
+reference written from the definitions, at every position; the framing against a slow reference, streamed in buffers of 1, 2, 7,
+63, 64, 65, 100, 1000, 4096 and random sizes; chunk sizes against the distribution the parameters predict (mean 61,483 and 61,709
+against 61,646 expected); two keys share under 5% of cuts; one inserted byte moves at most 2 cuts; mutation tests (an off-by-one
+cut, a wrong stride multiplier, a broken history window all fail the suite). <code>make borg-check</code>: Borg 2.0.0b25's own C
+kernels, compiled against OpenSSL, agree on all 16 vector sets (193 chunks).</li>
+<li><b>qclone</b>: 292 tests in 22 binaries under ASan and UBSan (<code>make test</code>), all passing; all again under TSan, no
+reports; the healthy reader's tests stress-run 30 to 40 times (two use-after-frees found and fixed). Copy mode's timing tests run
+alone first, as before.</li>
+<li><b>The acceptance tests</b> (section 9) by <code>make ceilings</code> on the internal SSD, and in the test suite.</li>
+<li><b>Linux</b>: qclone and every test compile for x86-64 and arm64 with zig cc. Nothing has run on Linux.</li>
+</ul>
+
+<h2>9. The acceptance tests</h2>
+<table>
+<tr><th>Test</th><th>Status</th></tr>
+<tr><td>T1 the Figure 1 shape</td><td>Passed on 1,000 files of 16 MB (sizes not multiples of the read size): exit 0, every file
+read, 0 stalls, open files within the cap. At full size (2,000 &times; 300 MB, about 600 GB written to the SSD): <b>Q's run</b>,
+<code>make ceilings DIR=... FILES=2000 SIZE=300000000</code>. In small, also in <code>tests/ssdread</code> (300 files).</td></tr>
+<tr><td>T2 tails</td><td>Passed: files of 0, 1, C&minus;1, C, C+1 bytes and more read whole and in order
+(<code>tests/ssdread</code>); chunk totals against the shared vectors (qachunk; RevFS reproduces them).</td></tr>
+<tr><td>T3 throughput</td><td>Passed: 93% (Goldilocks), 94% (Toeplitz) of the lower ceiling.</td></tr>
+<tr><td>T4 cores</td><td>Passed: 827% and 841% CPU, all 8 performance cores 97&ndash;99% busy; QoS user-initiated.</td></tr>
+<tr><td>T5 memory</td><td>Passed: 325 MB resident, flat (a fixed pool), far within the bound; no growth with the number of files but
+the index.</td></tr>
+<tr><td>T6 starved pool</td><td>Passed with pools of 1, 2 and 3 buffers: slower, no stall, no deadlock.</td></tr>
+<tr><td>T7 shortfall</td><td>Passed with the cap forced to 2: <code>short: open-file cap</code>, flagged to the tuner, which
+holds.</td></tr>
+<tr><td>T8 injected stall</td><td>Passed: one read made to hang; a stall record naming the file and the read 5.1 s later; STALLS 1.
+stdout untouched by construction (the source checks allow stdout only for --help and --version).</td></tr>
+<tr><td>T9 degraded fallback</td><td>Passed (<code>degraded_fallback</code>): the dispatcher engages, its lanes run, reading stays
+front to back, the bounds hold, the counts match a plain read's.</td></tr>
+<tr><td>T10 the October 19th workload</td><td><b>Q's run</b>: <code>make scan DIR=...</code> and <code>make mask-study
+DIR=...</code> on the same folders. The mask study now reads its own block as study 3.</td></tr>
+</table>
+
+<h2>10. Open issues and next steps</h2>
+<ul>
+<li><b>Q17</b>: pick the hash (section 5). The recommendation is Toeplitz.</li>
+<li><b>T1 full size and T10</b>, above.</li>
+<li><b>qachunk has no remote.</b> Its GitHub repo, if any, is Q's to make; qclone doesn't need it (vendored).</li>
+<li><b>Release</b>: the formula now builds C with make; not yet through <code>make release</code> and <code>make brew-check</code>.</li>
+<li><b>Linux</b> still hasn't run a test; the AES-NI path hasn't run at all.</li>
+<li>One very large file uses one core (4.4, not built); small-file batching not built.</li>
+<li>The ported command honors <code>QCLONE_TEST_HOOK=panic</code> in release builds (6.5).</li>
+</ul>
+
+<h2>11. Assets</h2>
+<ul>
+<li><code>docs/spec/qclone-v8.html</code>: the spec, copied from the project folder.</li>
+<li><code>docs/c-conventions.md</code>: how the Go code maps to C.</li>
+<li><code>docs/built/qclone-v7.3-built.html</code>: the previous as-built.</li>
+<li><code>~/proj/qrux/qachunk/README.md</code>: the library's API, build and vectors.</li>
+</ul>
+
+</body>
+</html>
