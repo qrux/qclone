@@ -51,6 +51,17 @@ scan rate of Goldilocks. Copy mode, the record removal, the survey and the comma
 (Go's, ported, plus new ones for v8) pass under ASan and UBSan, and under TSan; Linux x86-64 and arm64 compile. T1 at full size and
 T10 on the real data are Q's runs (section 9).</p></div>
 
+<div class="warn"><p><b>Installing it to ~/bin is Q's to run.</b> The build leaves <code>build/qclone</code> in the repo; nothing
+in it, and no Claude Code session, installs it. One command builds it if needed and copies it to <code>~/bin/qclone</code>
+(logged by the project's log tool; the log names <code>~/bin</code> with the <code>~</code> kept, never the home folder's
+name):</p>
+<pre>cd ~/proj/qrux/qclone &amp;&amp; make install</pre>
+<p>Then <code>qclone --version</code> says which build is installed (<code>qclone 0.1.0-NN-g&lt;commit&gt;</code> until the next
+release tag). The binary carries no path of this machine (checked: no <code>/Users/</code> string in it; objects are built with
+<code>-ffile-prefix-map</code>).</p>
+<p><b>Standing practice (Q, October 20th):</b> after any build of qclone, the session hands Q this install command and leaves
+running it to Q; it never installs to <code>~/bin</code> itself.</p></div>
+
 <h2>1. What was asked</h2>
 <p>"qclone-8.0 &ndash; build from spec." Before writing code, three things the spec couldn't settle went to Q, who answered:</p>
 <ul>
@@ -273,6 +284,7 @@ DIR=...</code> on the same folders. The mask study now reads its own block as st
 
 <h2>10. Open issues and next steps</h2>
 <ul>
+<li><b>Installing</b>: <code>make install</code>, Q's to run (the box at the top).</li>
 <li><b>Q17</b>: pick the hash (section 5). The recommendation is Toeplitz.</li>
 <li><b>T1 full size and T10</b>, above.</li>
 <li><b>qachunk has no remote.</b> Its GitHub repo, if any, is Q's to make; qclone doesn't need it (vendored).</li>
