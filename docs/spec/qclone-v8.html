@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qclone v8 Spec</title>
+<style>
+:root{
+  --bg:#fbfaf7; --surface:#f1efe9; --fg:#1d1d1b; --muted:#5f5d57; --rule:#d9d6cc;
+  --accent:#2f5d8a; --good:#2e7d4f; --warn:#a0601a; --bad:#a83232;
+  --code-bg:#ecebe5; --term-bg:#151515; --term-fg:#d6d6d0; --term-dim:#7b7b74; --term-key:#7fc3c9; --term-hi:#9cc77a;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#141413; --surface:#1d1d1b; --fg:#e8e6df; --muted:#a3a097; --rule:#34332f;
+    --accent:#7fb0de; --good:#7fcf9c; --warn:#e0a35a; --bad:#ec8a8a;
+    --code-bg:#24231f; --term-bg:#0d0d0d; --term-fg:#d6d6d0; --term-dim:#77776f; --term-key:#7fc3c9; --term-hi:#9cc77a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#141413; --surface:#1d1d1b; --fg:#e8e6df; --muted:#a3a097; --rule:#34332f;
+  --accent:#7fb0de; --good:#7fcf9c; --warn:#e0a35a; --bad:#ec8a8a;
+  --code-bg:#24231f; --term-bg:#0d0d0d; --term-fg:#d6d6d0; --term-dim:#77776f; --term-key:#7fc3c9; --term-hi:#9cc77a;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 .3rem}
+h2{font-size:1.35rem;margin:2.4rem 0 .6rem;padding-top:.6rem;border-top:1px solid var(--rule)}
+h3{font-size:1.08rem;margin:1.6rem 0 .4rem}
+p,li{max-width:72ch}
+a{color:var(--accent)}
+code{font:0.9em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code-bg);padding:.08em .3em;border-radius:4px}
+pre{background:var(--code-bg);padding:12px 14px;border-radius:8px;overflow-x:auto;font:0.88rem/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+pre code{background:none;padding:0}
+.status{color:var(--muted);font-size:.95rem;margin:0 0 1rem}
+.tag{display:inline-block;font-size:.75rem;font-weight:600;padding:.05em .45em;border-radius:4px;border:1px solid currentColor;vertical-align:1px}
+.tag.d{color:var(--good)} .tag.c{color:var(--warn)} .tag.o{color:var(--accent)}
+.must{border-left:3px solid var(--accent);background:var(--surface);padding:10px 14px;border-radius:0 6px 6px 0;margin:1rem 0}
+.tablewrap{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;min-width:520px;font-size:.94rem}
+th,td{border-bottom:1px solid var(--rule);text-align:left;vertical-align:top;padding:7px 8px}
+th{color:var(--muted);font-weight:600}
+figure{margin:1.4rem 0;background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:12px}
+figure svg{display:block;width:100%;height:auto}
+figcaption{color:var(--muted);font-size:.9rem;margin-top:8px}
+.t-bg{fill:var(--term-bg)} .t-fg{fill:var(--term-fg)} .t-dim{fill:var(--term-dim)} .t-key{fill:var(--term-key)} .t-hi{fill:var(--term-hi)}
+.t-bad{fill:var(--bad)} .t-good{fill:var(--good)}
+.f-fg{fill:var(--fg)} .f-muted{fill:var(--muted)} .f-surface{fill:var(--surface)} .f-bg{fill:var(--bg)}
+.f-accent{fill:var(--accent)} .f-good{fill:var(--good)} .f-warn{fill:var(--warn)} .f-bad{fill:var(--bad)} .f-rule{fill:var(--rule)}
+.s-rule{stroke:var(--rule)} .s-fg{stroke:var(--fg)} .s-muted{stroke:var(--muted)} .s-bad{stroke:var(--bad)}
+svg text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre}
+.sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+</style>
+</head>
+<body>
+<main>
+
+<h1>qclone v8</h1>
+<p class="status">Status: <strong>draft</strong> · Revision 1 · October 19th, 2026 · Successor to <code>qclone-v7.3.html</code> (written, never built). Source: the qclone-v8-prep doc and the October 19th live-run screenshot.</p>
+
+<p>Tags used below: <span class="tag d">decided</span> Q said it. <span class="tag c">(C)</span> Claude's choice written into this spec, unratified; every one is repeated under <a href="#open">Open questions</a> so it can be struck. <span class="tag o">open</span> not settled.</p>
+
+<p>Mockups: the only source is a private screenshot of the Go scan's status screen from October 19th. It is redrawn below as Figure 1; the screenshot itself is not linked.</p>
+
+<h2 id="problem">Problem</h2>
+<p>The v7.x scan (Go) does not read a healthy internal SSD anywhere near what the hardware can do, and uses only 4 to 6 of the 12 cores. On the October 19th run it then stopped making progress altogether:</p>
+<ul>
+  <li><strong>The cap is full of nearly finished files.</strong> 1,024 files open (the <code>maxOpenFiles</code> cap). Every visible file is about 300 MB and between 98.6% and 99.9% read, with only 1 kB to 4 MB left. Per-file rates are 4 to 73 kB/s.</li>
+  <li><strong>Reads in flight collapsed.</strong> The tuner's target is 24 reads in flight (<code>FLYING 24, holding</code>); the actual count is 2 (<code>READS 2 flying x 128K</code>). The slow lane reports <code>waiting for work</code>. No line on the screen says why actual is 12 times below target.</li>
+  <li><strong>Memory.</strong> An earlier run of the same shape held 10 GB resident with open handles pinned at 1,030 and CPU mostly in user time (from the prep doc; not measured on this run).</li>
+  <li><strong>No errors reported.</strong> <code>ERRORS none</code>. The scan is not failing; it is starving.</li>
+</ul>
+
+<figure>
+<svg viewBox="0 0 760 330" role="img" aria-labelledby="f1t">
+  <title id="f1t">Redrawn Go status screen from October 19th: 2 reads in flight against a target of 24, slow lane waiting for work, 1024 files open, every visible file between 98.6 and 99.9 percent read with 1 kilobyte to 4 megabytes left, at 4 to 73 kilobytes per second, errors none.</title>
+  <rect class="t-bg" x="0" y="0" width="760" height="330" rx="6"/>
+  <g font-size="14">
+    <text x="16" y="28"><tspan class="t-key">READS  </tspan><tspan class="t-fg">2 flying x 128K</tspan></text>
+    <text x="16" y="50"><tspan class="t-key">FLYING </tspan><tspan class="t-fg">24, holding </tspan><tspan class="t-dim">(next check in 7s)   last: </tspan><tspan class="t-hi">more flying reads 20 → 24</tspan></text>
+    <text x="16" y="72"><tspan class="t-key">SLOW   </tspan><tspan class="t-fg">4, </tspan><tspan class="t-dim">waiting for work   last: not enough work to test more slow</tspan></text>
+    <text x="16" y="104"><tspan class="t-key">SOURCE </tspan><tspan class="t-fg">disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   read 1.59 GB/s</tspan></text>
+    <text x="16" y="136"><tspan class="t-key">FILES  </tspan><tspan class="t-fg">2 reads on 1024 files</tspan></text>
+    <text x="16" y="160" class="t-dim">[──────────────────→]  99.9%   10.0 kB/s        1 kB / 302.0 MB</text>
+    <text x="16" y="180" class="t-dim">[──────────────────→]  99.9%   20.1 kB/s      242 kB / 302.2 MB</text>
+    <text x="16" y="200" class="t-dim">[──────────────────→]  99.8%   47.8 kB/s      338 kB / 302.3 MB</text>
+    <text x="16" y="220" class="t-dim">            … 22 more rows, 99.7% down to 98.6% …</text>
+    <text x="16" y="240" class="t-dim">[──────────────────→]  98.6%   19.9 kB/s        4 MB / 306.2 MB</text>
+    <text x="16" y="262" class="t-dim">  … and 998 more</text>
+    <text x="16" y="294"><tspan class="t-key">ERRORS </tspan><tspan class="t-fg">none</tspan></text>
+  </g>
+  <rect x="10" y="12" width="250" height="24" rx="3" fill="none" class="s-bad" stroke-width="2"/>
+  <rect x="10" y="120" width="290" height="24" rx="3" fill="none" class="s-bad" stroke-width="2"/>
+</svg>
+<figcaption>Figure 1. The failure (Go, v7.x). Left column of each file row is bytes remaining, right is file size. Outlined: actual reads in flight (2) and open files (1,024).</figcaption>
+</figure>
+
+<h3 id="cause">Likely cause</h3>
+<p><span class="tag c">(C)</span> Not proven; the stall diagnostic in <a href="#b5">Behavior 5</a> exists to prove or disprove it on the first run. v7.1 and v7.2 made the SSD scan read through copy mode's degraded-SSD dispatcher, which reads each file breadth-first (start, middle, quarters, and so on) across up to 1,024 open files. The chunker needs each file's bytes in order, so everything read past a gap waits in RAM until the gap is filled. If the reads that fill those gaps lose out to other work, or are never issued, the result is exactly Figure 1: every open slot held by a file that is one piece short, no slot free to open a new file, little left to read, and memory full of bytes that cannot be chunked yet. Breadth-first exists so that a dying drive gives up its fresh data first; a scan reads every byte anyway, which v7 said and v7.1 reversed.</p>
+<p>Two separate defects show on the same screen, and v8 must fix both: <strong>(a)</strong> the scan's read order lets files stall one piece short of done, and <strong>(b)</strong> the tuner kept "testing" more reads in flight (20 → 24) while only 2 were actually in flight, so its measurements in that state meant nothing.</p>
+
+<h2 id="goal">Goal</h2>
+<ol>
+  <li>On a healthy SSD, the scan reads at the drive's rate, not qclone's. Concretely: scan throughput is at least 90% of the lower of the two ceilings in <a href="#b6">Behavior 6</a> <span class="tag c">(C) the 90% figure</span>.</li>
+  <li>When the scan is CPU-bound, it keeps at least all 8 performance cores busy. Using the 4 efficiency cores too is welcome, not required. <span class="tag d">decided</span></li>
+  <li>No file ever stalls short of done. Open files and memory stay bounded and flat for the whole run.</li>
+  <li>Everything else decided for v8 in the prep doc ships: the C rewrite on a shared chunker library, Chk-PHTE chunking under a per-run key, and v7.3's scan side and copy mode carried over.</li>
+</ol>
+
+<h2 id="nongoals">Non-goals</h2>
+<ul>
+  <li>Predicting RevFS's dedup exactly. qclone estimates it (it never has the scope's key).</li>
+  <li>Modeling RevFS's disk use. Padding is dropped.</li>
+  <li>Changing copy mode's behavior. It is rewritten in C, behavior unchanged.</li>
+  <li>Comparing two runs chunk by chunk. Runs compare by totals and rates.</li>
+  <li>Using all 12 cores. 8 performance cores is the bar.</li>
+</ul>
+
+<h2 id="terms">Terms</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Term</th><th>Meaning in this spec</th></tr></thead>
+<tbody>
+<tr><td>R</td><td>The drive's internal read parallelism, measured at run time, never assumed (October 13th design).</td></tr>
+<tr><td>Healthy</td><td>A drive showing no signs of trouble by the existing degradation tests carried over from v7.3.</td></tr>
+<tr><td>Cursor</td><td>For an open file: the offset up to which bytes have been handed to the chunker.</td></tr>
+<tr><td>Head read</td><td>For an open file: the read whose range starts at the cursor (or at the first byte not yet requested after it). The read that lets the file make progress.</td></tr>
+<tr><td>Window</td><td>For an open file: the bytes from the cursor to the end of its furthest outstanding read.</td></tr>
+<tr><td>Hold</td><td>Bytes read but not yet chunked, across all files.</td></tr>
+<tr><td>Target / actual</td><td>Reads in flight that the tuner wants / reads actually outstanding at the drive.</td></tr>
+<tr><td>Shortfall</td><td>Actual below target while the scan has unread bytes left.</td></tr>
+<tr><td>Stall</td><td>An open file whose cursor has not moved for the stall time (<a href="#b5">Behavior 5</a>).</td></tr>
+<tr><td>Worker</td><td>A thread (or process) that finds chunk boundaries and hashes chunks.</td></tr>
+</tbody></table></div>
+
+<h2 id="behavior">Behavior</h2>
+
+<h3 id="b1">1. Scan read order on a healthy drive: front to back</h3>
+<div class="must">
+<ol>
+  <li>The scan never uses breadth-first reading. Each file is read front to back. <span class="tag c">(C)</span>, implementing the decided "prefer finishing files already started".</li>
+  <li>Every read for an open file lies inside that file's window, and the window starts at the cursor. No read is issued beyond the window's limit (<a href="#b3">Behavior 3</a>).</li>
+  <li>A file's reads are issued in offset order. A read completing out of order waits in the hold only until the reads before it in the same window complete; nothing waits on a read that has not been issued.</li>
+  <li>The final read of a file is however many bytes are left, including a tail shorter than the read size (the 1 kB rows in Figure 1 must be impossible). A file of zero bytes is opened, recorded, and closed without a read.</li>
+</ol>
+</div>
+
+<figure>
+<svg viewBox="0 0 760 250" role="img" aria-labelledby="f2t">
+  <title id="f2t">Two file bars compared. Top, v7 breadth-first: reads scattered at the start, middle and quarters of a file; the chunker cursor stops at the first gap and everything read past it sits in memory. Bottom, v8 front to back: the file is chunked up to the cursor, then a short window of in-flight reads directly ahead of the cursor, then unread bytes; nothing waits on an unissued read.</title>
+  <rect class="f-bg" x="0" y="0" width="760" height="250" rx="6"/>
+  <text x="16" y="28" class="f-fg sans" font-size="14" font-weight="600">v7.x: breadth-first (what stalled)</text>
+  <rect x="16" y="42" width="728" height="34" class="f-rule" rx="3"/>
+  <rect x="16" y="42" width="120" height="34" class="f-good" rx="3"/>
+  <rect x="160" y="42" width="190" height="34" class="f-warn"/>
+  <rect x="380" y="42" width="180" height="34" class="f-warn"/>
+  <rect x="580" y="42" width="164" height="34" class="f-warn"/>
+  <rect x="136" y="42" width="24" height="34" fill="none" class="s-bad" stroke-width="3"/>
+  <text x="140" y="96" class="f-bad sans" font-size="12">gap: cursor stuck here</text>
+  <text x="380" y="96" class="f-muted sans" font-size="12">read but held in RAM, cannot be chunked</text>
+  <text x="16" y="138" class="f-fg sans" font-size="14" font-weight="600">v8: front to back</text>
+  <rect x="16" y="152" width="728" height="34" class="f-rule" rx="3"/>
+  <rect x="16" y="152" width="430" height="34" class="f-good" rx="3"/>
+  <rect x="446" y="152" width="22" height="34" class="f-warn"/>
+  <rect x="468" y="152" width="70" height="34" class="f-accent"/>
+  <line x1="446" y1="146" x2="446" y2="196" class="s-fg" stroke-width="2"/>
+  <text x="16" y="212" class="f-muted sans" font-size="12">chunked and hashed</text>
+  <text x="400" y="212" class="f-fg sans" font-size="12">cursor</text>
+  <text x="470" y="212" class="f-muted sans" font-size="12">window: held + in flight</text>
+  <text x="590" y="174" class="f-muted sans" font-size="12">not yet requested</text>
+  <text x="16" y="238" class="f-muted sans" font-size="12">Green: chunked. Amber: read, waiting in the hold. Blue: in flight. Grey: not requested.</text>
+</svg>
+<figcaption>Figure 2. Read order. In v8 the hold for a file is at most its window, so a file's memory is bounded and its last read is always next in line.</figcaption>
+</figure>
+
+<h3 id="b2">2. Which file gets the next read</h3>
+<div class="must">
+<ol>
+  <li>A free read slot goes, in this order: (i) to the head read of an open file that has none outstanding, oldest-opened file first; (ii) to extending an open file's window, up to its limit; (iii) to opening a new file. <span class="tag d">decided</span> priority of started files; <span class="tag c">(C)</span> exact order.</li>
+  <li>A new file is opened only when no open file can take a read under (i) or (ii), or when fewer files are open than are needed to keep every worker fed (<a href="#b4">Behavior 4</a>).</li>
+  <li>A file is closed, and its buffers returned, in the same step as its last chunk is hashed. The slot is free for the next file immediately.</li>
+  <li>Large and small files share the same rules. Small-file batching (bulk attribute reads, parallel opens) is allowed only if it never takes a slot from a head read. <span class="tag o">open</span> whether v8 does it at all.</li>
+</ol>
+</div>
+
+<h3 id="b3">3. Bounds: open files, window, hold</h3>
+<div class="must">
+<ol>
+  <li><strong>Open files</strong> are capped at a number well below the process's file limit, computed at start from R and the worker count. v8 default: <code>max(4 × workers, R)</code>, never above 256. <span class="tag c">(C) formula and 256</span>. The 1,024 cap is gone.</li>
+  <li><strong>Window</strong> per file: at most 8 reads of the read size ahead of the cursor. <span class="tag c">(C)</span></li>
+  <li><strong>Hold</strong> is a fixed buffer pool allocated at start: (open-file cap) × (window) plus the workers' in-progress chunks. It never grows. Resident memory for the run is that pool plus the dedup table plus a fixed overhead.</li>
+  <li><strong>No deadlock under a full pool.</strong> Each open file has one buffer reserved for its head read. When the pool is otherwise empty, issuing waits; a head read never does.</li>
+</ol>
+</div>
+
+<h3 id="b4">4. CPU: workers on the performance cores</h3>
+<div class="must">
+<ol>
+  <li>Workers default to the number of performance cores, read from the system at start (8 on the M2 Max). An option may raise it to include efficiency cores. <span class="tag d">decided</span> at least 8P; <span class="tag c">(C)</span> the default and the option.</li>
+  <li>Workers run at a quality-of-service class the macOS scheduler places on performance cores. qclone never lowers its own class to utility or background. <span class="tag c">(C)</span> This is a candidate cause of the 4-to-6-core ceiling and must be checked first (<a href="#tests">test T4</a>).</li>
+  <li>Chunk boundary finding within one file is sequential. Parallelism comes from files: at least as many files are open and readable as there are workers. BLAKE3 hashing of finished chunks may run on any worker.</li>
+  <li>One very large file alone must not drop the scan to one core. <span class="tag o">open</span> whether v8 splits a large file into segments chunked in parallel and stitched at the seams (boundaries resynchronize after the 64-byte window), or accepts one core for that case.</li>
+  <li>Threads or processes: Q allows processes. This spec uses threads, with the dedup table sharded by chunk-hash prefix, one lock per shard. <span class="tag c">(C)</span> Threading must not be the bottleneck <span class="tag d">decided</span>; test T4 enforces it either way.</li>
+</ol>
+</div>
+
+<h3 id="b5">5. Stall detection, shortfall reasons, and the status screen</h3>
+<div class="must">
+<ol>
+  <li><strong>Stall watch.</strong> If any open file's cursor has not moved for 5 seconds on a healthy drive, qclone writes one record per stalled file to its log (never stdout): path, size, cursor, every outstanding read (offset, length, lane, age), every held range, and whether a head read is issued, queued, or missing. <span class="tag c">(C) 5 seconds</span></li>
+  <li>The status screen shows a <code>STALLS</code> count. In tests, any stall on a healthy drive is a failure.</li>
+  <li><strong>Shortfall reason.</strong> When actual is below target, the <code>READS</code> line says actual, target, and one reason: <code>no free buffer</code>, <code>open-file cap</code>, <code>no unread bytes</code>, or <code>workers behind</code>. The screen in Figure 1 had no such line; v8 cannot show a shortfall without one.</li>
+  <li><strong>Tuner honesty.</strong> The tuner that searches for R only takes a measurement over an interval in which actual equalled target throughout. During a shortfall it holds and says <code>waiting: shortfall (reason)</code>, as the slow lane already does with <code>not enough work</code>.</li>
+  <li>The <code>FILES</code> list shows the oldest-opened files first, so a stall sits at the top of the screen rather than under "… and 998 more".</li>
+  <li>The <code>SOURCE</code> rate is labeled as qclone's own reads or as the whole device; if both are known, both are shown. <span class="tag o">open</span> which one the 1.59 GB/s in Figure 1 was (the mask study was reading the same SSD).</li>
+</ol>
+</div>
+
+<figure>
+<svg viewBox="0 0 760 290" role="img" aria-labelledby="f3t">
+  <title id="f3t">Proposed v8 scan status screen on a healthy drive: reads 24 flying of target 24 with no shortfall; tuner measuring; workers 8 on performance cores; source showing qclone's rate and device rate separately; files 48 open of a cap of 64, oldest first, each with a cursor percentage and a small window; stalls 0; errors none.</title>
+  <rect class="t-bg" x="0" y="0" width="760" height="290" rx="6"/>
+  <g font-size="14">
+    <text x="16" y="28"><tspan class="t-key">READS   </tspan><tspan class="t-fg">24 flying of 24 x 128K   </tspan><tspan class="t-good">no shortfall</tspan></text>
+    <text x="16" y="50"><tspan class="t-key">FLYING  </tspan><tspan class="t-fg">24, measuring </tspan><tspan class="t-dim">(next check in 7s)</tspan></text>
+    <text x="16" y="72"><tspan class="t-key">WORKERS </tspan><tspan class="t-fg">8 on P-cores   </tspan><tspan class="t-dim">busy 97%   hold 41 / 96 MB</tspan></text>
+    <text x="16" y="94"><tspan class="t-key">SOURCE  </tspan><tspan class="t-fg">disk0 SSD, healthy   </tspan><tspan class="t-dim">qclone </tspan><tspan class="t-fg">5.8 GB/s</tspan><tspan class="t-dim">   device </tspan><tspan class="t-fg">6.1 GB/s</tspan></text>
+    <text x="16" y="124"><tspan class="t-key">FILES   </tspan><tspan class="t-fg">48 open of 64, oldest first</tspan></text>
+    <text x="16" y="148" class="t-dim">[─────────────────→  ]  91.2%  window 1.0 MB   312.4 MB</text>
+    <text x="16" y="168" class="t-dim">[──────────────→     ]  72.0%  window 1.0 MB   301.9 MB</text>
+    <text x="16" y="188" class="t-dim">[─────→              ]  28.5%  window 1.0 MB   305.0 MB</text>
+    <text x="16" y="208" class="t-dim">  … and 45 more</text>
+    <text x="16" y="240"><tspan class="t-key">STALLS  </tspan><tspan class="t-fg">0</tspan></text>
+    <text x="16" y="262"><tspan class="t-key">ERRORS  </tspan><tspan class="t-fg">none</tspan></text>
+  </g>
+</svg>
+<figcaption>Figure 3. Proposed v8 status screen, healthy drive. <span class="tag c">(C)</span> layout and wording; the numbers are illustrative, not targets. During a shortfall the first line reads, for example, <code>READS 2 flying of 24 x 128K   short: open-file cap</code>.</figcaption>
+</figure>
+
+<h3 id="b6">6. What "the hardware can do" means, and how it is measured</h3>
+<div class="must">
+<ol>
+  <li><strong>Read ceiling:</strong> the rate of reading the same file set front to back at R reads in flight with no chunking or hashing (bytes discarded).</li>
+  <li><strong>CPU ceiling:</strong> the rate of chunking and hashing the same bytes from memory with the configured worker count.</li>
+  <li>Both are produced by the test harness, not by a user-facing flag. <span class="tag c">(C)</span> The scan's throughput goal is stated against the lower of the two.</li>
+  <li>The page cache is defeated for every measurement (uncached reads), so a repeat run does not flatter itself.</li>
+</ol>
+</div>
+
+<h3 id="b7">7. Degraded drives</h3>
+<ol>
+  <li>The cautious dispatcher (queue calibration, slow lane, probes, backing off) is used only when the drive shows signs of trouble. <span class="tag d">decided</span></li>
+  <li>When the scan falls back to it, reads are still front to back per file (Behavior 1) and the bounds of Behavior 3 still hold; only the number in flight and the pacing change. <span class="tag c">(C)</span></li>
+  <li>A drive that turns healthy again mid-run is not promoted back to full speed within the run. <span class="tag o">open</span></li>
+</ol>
+
+<h3 id="b8">8. Chunking and keys</h3>
+<ol>
+  <li>Chunking is Chk-PHTE: a rolling polynomial hash over a 64-byte window, then AES-128 under a separate secret key on the digest at every position; cut on the low bits of the AES output. It replaces FastCDC's gear hash. Detail lives in the RevFS v6 prep doc, section 6e (the chunker design). <span class="tag d">decided</span></li>
+  <li>Chunk names are BLAKE3, from the official C library with its NEON path. <span class="tag d">decided</span></li>
+  <li>The chunker and BLAKE3 live in one small C library linked by both RevFS and qclone. There is one implementation. <span class="tag d">decided</span></li>
+  <li>qclone never uses a RevFS scope's key. It generates a fresh random key per run and never writes it to disk. <span class="tag d">decided</span></li>
+  <li>RevFS and qclone are tested against one shared set of test vectors. <span class="tag c">(C)</span></li>
+  <li>AES at every byte position makes boundary finding the likely CPU cost center. The per-core chunker rate is measured (Behavior 6, CPU ceiling) before any other tuning. <span class="tag c">(C)</span></li>
+</ol>
+
+<h3 id="b9">9. Carried over from v7.3 unchanged</h3>
+<p><span class="tag d">decided</span> All of v7.3's scan side: the scanner's outputs, the dup log (JSON Lines, footer with chunk totals, the three shipped <code>jq</code> queries, kept outside the scanned volume), <code>--remove-revfs-xattrs</code>, the mask study, and nothing on stdout except <code>--help</code> and <code>--version</code>, which print to stdout and exit 0. Copy mode (v6.2 as amended by v7.2) is rewritten in C with behavior unchanged; it does not use the chunker. The Go version is retired. Where this spec and v7.3 disagree about the scan's reading, this spec wins.</p>
+
+<h2 id="rules">Rules that cut across all of the above</h2>
+<ul>
+  <li>Open files, hold, and resident memory are bounded by numbers computed at start and printed in the log's header. Nothing grows with the number of files scanned except the dedup table.</li>
+  <li>Every limit that can make actual fall below target has a name, and that name is what the shortfall reason shows.</li>
+  <li>Logs, stall records and diagnostics go to the log or stderr, never stdout.</li>
+  <li>Ctrl-C behavior is carried over: stop cleanly, write what was counted, marked partial.</li>
+</ul>
+
+<h2 id="tests">Acceptance tests</h2>
+<p>All on a healthy internal SSD unless stated. <span class="tag c">(C)</span> every threshold.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>#</th><th>Test</th><th>Pass</th></tr></thead>
+<tbody>
+<tr><td>T1</td><td>The Figure 1 shape: at least 2,000 files of about 300 MB each, sizes not multiples of the read size.</td><td>Zero stalls. Every file reaches 100% and closes. Open files never exceed the cap.</td></tr>
+<tr><td>T2</td><td>Tails: files of 0 bytes, 1 byte, read size − 1, read size, read size + 1.</td><td>Each finishes; chunk totals match the shared test vectors.</td></tr>
+<tr><td>T3</td><td>Throughput, large files.</td><td>At least 90% of the lower ceiling (Behavior 6).</td></tr>
+<tr><td>T4</td><td>Cores, when the CPU ceiling is the lower one.</td><td>Average CPU at least 750% over the steady part of the run, with all 8 performance cores busy. Checked before anything else, with the QoS class verified.</td></tr>
+<tr><td>T5</td><td>Memory.</td><td>Resident memory flat after start-up, within the computed bound; no growth across T1.</td></tr>
+<tr><td>T6</td><td>Starved pool: hold forced to its minimum.</td><td>Slower, but zero stalls and no deadlock (Behavior 3.4).</td></tr>
+<tr><td>T7</td><td>Shortfall: open-file cap forced to 2.</td><td>The <code>READS</code> line shows <code>short: open-file cap</code>; the tuner holds and does not measure.</td></tr>
+<tr><td>T8</td><td>Injected stall: one read made to never complete.</td><td>Stall record written within 5 s naming that read; <code>STALLS</code> shows 1; stdout untouched.</td></tr>
+<tr><td>T9</td><td>Degraded fallback (simulated).</td><td>Cautious dispatcher engages; reading stays front to back; bounds hold.</td></tr>
+<tr><td>T10</td><td>Rerun of the October 19th workload: scan and mask study, after the fix.</td><td>Both complete. Mask study rerun under Chk-PHTE.</td></tr>
+</tbody></table></div>
+
+<h2 id="open">Open questions</h2>
+<h3>Claude's choices written into this spec, to ratify or strike</h3>
+<ol>
+  <li>Front to back with no breadth-first reading on the scan at all, healthy or degraded (Behaviors 1 and 7.2).</li>
+  <li>Slot priority order (Behavior 2.1).</li>
+  <li>Open-file cap <code>max(4 × workers, R)</code>, at most 256; window of 8 reads (Behavior 3).</li>
+  <li>One reserved buffer per open file for its head read (Behavior 3.4).</li>
+  <li>Worker default and QoS class (Behavior 4.1, 4.2).</li>
+  <li>Threads with a sharded dedup table rather than processes (Behavior 4.5).</li>
+  <li>Stall time of 5 seconds; status screen layout and wording (Behavior 5, Figure 3).</li>
+  <li>Ceilings measured by the test harness, not a flag (Behavior 6.3); 90% throughput bar; 750% CPU bar.</li>
+  <li>Shared test vectors for RevFS and qclone (Behavior 8.5).</li>
+</ol>
+<h3>Not settled</h3>
+<ol>
+  <li>Where the shared chunker library lives, and its name. Not discussed.</li>
+  <li>Whether one very large file is split into segments chunked in parallel (Behavior 4.4).</li>
+  <li>Small-file handling: bulk attribute reads, parallel opens, and skipping files smaller than the minimum chunk size whose sizes are unique (such a file is one chunk, so a unique size means a unique chunk). In v8 or later?</li>
+  <li>Whether the 1.59 GB/s in Figure 1 was qclone's reads or the whole device's (Behavior 5.6).</li>
+  <li>Whether the mask study still applies under AES chunking. Lean yes, since AES output is uniform; to confirm with data.</li>
+  <li>Promotion back to full speed if a drive recovers mid-run (Behavior 7.3).</li>
+  <li>Whether the Go version's stall should be confirmed with its own diagnostics before the C work starts, or left to the v8 stall watch.</li>
+</ol>
+
+<h2 id="decisions">Decisions so far</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Decision</th><th>Reason given</th></tr></thead>
+<tbody>
+<tr><td>Healthy drives are read at full speed; reads must reach what the hardware can do.</td><td>The scan is slower than the hardware; Q suspects copy mode's cautious dispatcher caps a healthy drive.</td></tr>
+<tr><td>Use at least the 8 performance cores; all 12 not required.</td><td>Only 4 to 6 cores were used (October 19th).</td></tr>
+<tr><td>Fix files left at 99.9%, unfinished, holding memory.</td><td>Observed October 19th (Figure 1).</td></tr>
+<tr><td>Cautious degraded-drive reading is a fallback only.</td><td>Used only when the drive is actually degrading.</td></tr>
+<tr><td>Maximize the drive's real parallelism, R, measured never assumed.</td><td>October 13th design.</td></tr>
+<tr><td>Prefer finishing files already started over starting new ones.</td><td>Stated October 19th.</td></tr>
+<tr><td>Threading must not be the bottleneck; processes are acceptable.</td><td>Stated October 19th.</td></tr>
+<tr><td>Rewrite qclone in C, copy mode included; retire Go.</td><td>Code sharing with RevFS ("you know I love C").</td></tr>
+<tr><td>One chunker library shared with RevFS.</td><td>Two implementations that must agree byte for byte are not allowed.</td></tr>
+<tr><td>BLAKE3: official C library with NEON.</td><td>A mature, pure strength reduction is adopted without measuring.</td></tr>
+<tr><td>Chunking: Chk-PHTE.</td><td>Replaces FastCDC's gear hash; CCS 2025 paper (ePrint 2025/558).</td></tr>
+<tr><td>Never the scope's key.</td><td>RevFS never gives up keys to a command-line utility.</td></tr>
+<tr><td>Fresh random key per run, never written.</td><td>None recorded.</td></tr>
+<tr><td>Padding dropped.</td><td>qclone measures repetition, not RevFS's disk use.</td></tr>
+<tr><td>All of v7.3's scan side carries over, with the <code>--help</code> / <code>--version</code> stdout exception.</td><td>The release script and Homebrew's test need it.</td></tr>
+<tr><td>VectorCDC not adopted.</td><td>2025 prototype, AVX not NEON.</td></tr>
+</tbody></table></div>
+
+</main>
+</body>
+</html>
