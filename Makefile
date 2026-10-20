@@ -77,6 +77,13 @@ $(eval $(call VARIANT,race,$(SAN_race)))
 $(B)/qachunk/libqachunk.a: $(shell find $(QAC)/src $(QAC)/include $(QAC)/vendor -type f 2>/dev/null)
 	@$(MAKE) --no-print-directory -C $(QAC) lib O=$(B)/qachunk
 
+# The version is compiled into main.c, so main.c's objects depend on a stamp
+# that changes only when the version does: a binary always names its commit.
+VERSION_STAMP = $(B)/version-$(subst /,_,$(or $(BUILD_VERSION),dev))
+$(VERSION_STAMP):
+	@mkdir -p $(B) && rm -f $(B)/version-* && touch $@
+$(B)/rel/obj/src/cmd/qclone/main.o $(B)/test/obj/src/cmd/qclone/main.o $(B)/race/obj/src/cmd/qclone/main.o: $(VERSION_STAMP)
+
 $(B)/qclone: $(call objs,rel,$(CMD_SRC)) $(B)/rel/libqclone.a $(B)/qachunk/libqachunk.a
 	@$(CC) -o $@ $^ $(LDLIBS_QC)
 $(B)/mkdemo: $(call objs,rel,$(DEMO_SRC)) $(B)/rel/libqclone.a $(B)/qachunk/libqachunk.a
