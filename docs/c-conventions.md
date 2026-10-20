@@ -2,7 +2,9 @@
 
 qclone v8 is a C rewrite of the Go version (spec qclone-v8, Behavior 9:
 "Copy mode ... is rewritten in C with behavior unchanged ... The Go version
-is retired"). Everything here exists so the modules read alike and fit
+is retired"). The Go sources were removed once the port was whole; they are
+in git history, last in the commit before "v8: retire the Go version". The
+table below says where each Go file went. Everything here exists so the modules read alike and fit
 together. Behavior, output text and exit codes stay exactly as the Go version
 had them unless the v8 spec changes them.
 

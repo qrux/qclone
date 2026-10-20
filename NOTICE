@@ -2,3 +2,7 @@ qclone
 Copyright © 2026 Qrux
 
 qclone was created by Qrux.
+
+vendor/qachunk/ is qachunk (the chunker and BLAKE3 shared with RevFS), by
+Qrux, with its own NOTICE: the official BLAKE3 C library (CC0 1.0 or Apache
+2.0) and parts of Borg 2.0's Chk-PHTE kernels (BSD-3-Clause).
