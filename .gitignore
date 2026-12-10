@@ -11,3 +11,11 @@
 
 # Probe output (make license-probe).
 /probe/**/out/
+
+# ~/jorp retired (December 10th, 2026): these stay on this Mac, never in git.
+/docs/
+/logs/
+/bench/
+/chat/
+/pushed/
+/jorp-extra/
