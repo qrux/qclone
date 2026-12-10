@@ -86,6 +86,11 @@ int xattr_set(const char *path, const char *name, const void *value, size_t n, q
 	return xattr_sys_set(path, name, value, n, err);
 }
 
+int xattr_fset(int fd, const char *name, const void *value, size_t n, qerr *err)
+{
+	return xattr_sys_fset(fd, name, value, n, err);
+}
+
 int xattr_remove(const char *path, const char *name, qerr *err)
 {
 	qerr e;

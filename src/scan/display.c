@@ -238,6 +238,60 @@ bool scan_cpu_bound_now(scan *s)
 	return wall > 0 && cpu > 0.8 * (double)wall * scan_num_cpu();
 }
 
+/* scan_record_summary is the end of --record-hashes on the terminal (spec
+ * qclone-9.1 W2): counts only, and the ROOTs' and error file's paths. */
+void scan_record_summary(scan *s)
+{
+	if (s->opt.term == NULL)
+		return;
+	int stop = scan_stopped(s);
+	int64_t found = atomic_load(&s->c.inodes);
+	int64_t nw = atomic_load(&s->c.rec_new), nr = atomic_load(&s->c.rec_replaced);
+	int64_t fresh = atomic_load(&s->c.rec_fresh);
+	if (stop != STOP_NONE)
+		scan_say(s, "%s: the records written stay; files not reached have none yet, and a rerun skips the fresh ones",
+		         stop == STOP_MEMORY ? "stopped at the memory budget" : "stopped (Ctrl-C)");
+	scan_say(s, "record-hashes: %s, %s on %s", plural((int64_t)s->roots.n, "root").s,
+	         plural((int64_t)s->groups.n, "disk").s, s->groups.n == 1 ? "one disk" : "read together");
+	for (size_t i = 0; i < s->roots.n; i++) {
+		scan_root *r = s->roots.v[i];
+		scan_group *g = r->group;
+		char *q = ui_shell_quote(r->abs);
+		scan_say(s, "root %d %s: %s, %s; disk %d (%s)", r->n, q, profile_word(g),
+		         strcmp(g->how, "flag") == 0 ? "set by --medium-src" : "from the disk", g->n, g->name);
+		free(q);
+	}
+	scan_say(s, "%s %s, %s, %s and %s (no records: not followed, not opened); %s not entered",
+	         plural(found, "file").s, scan_all_walked(s) ? "found" : "found so far",
+	         plural(atomic_load(&s->c.dirs), "folder").s, plural(atomic_load(&s->c.links), "symlink").s,
+	         plural(atomic_load(&s->c.fifos) + atomic_load(&s->c.sockets) + atomic_load(&s->c.devices) +
+	                    atomic_load(&s->c.others),
+	                "other entry")
+	             .s,
+	         plural(atomic_load(&s->c.mounts_not_entered), "mount point").s);
+	scan_say(s, "records: %s written (%s new, %s replacing an old one); %s already fresh, not read",
+	         ui_count(nw + nr).s, ui_count(nw).s, ui_count(nr).s, ui_count(fresh).s);
+	scan_say(s, "no record: %s unreadable, %s changed while read, %s modified in the future, %s couldn't be written, "
+	            "%s dataless (not downloaded)",
+	         ui_count(atomic_load(&s->c.unreadable)).s, ui_count(atomic_load(&s->c.changed)).s,
+	         ui_count(atomic_load(&s->c.rec_future)).s, ui_count(atomic_load(&s->c.rec_write_failed)).s,
+	         ui_count(atomic_load(&s->c.dataless)).s);
+	int64_t bytes_read = atomic_load(&s->c.bytes_read), took = s->read_end - s->started;
+	text avg = {{0}};
+	if (took > 0)
+		snprintf(avg.s, sizeof avg.s, ", %s", ui_rate((double)bytes_read / ((double)took / 1e9)).s);
+	scan_say(s, "%s read in %s%s", ui_bytes(bytes_read).s, ui_clock(took).s, avg.s);
+	int64_t nerr = errlog_count(s->errs);
+	char *q = ui_shell_quote(s->err_path);
+	if (nerr > 0)
+		scan_say(s, "%s: see %s", plural(nerr, "error").s, q);
+	else if (errlog_written(s->errs))
+		scan_say(s, "errors: none (notes in %s)", q);
+	else
+		scan_say(s, "errors: none");
+	free(q);
+}
+
 /* scan_summary is the end of a scan on the terminal (5.17.4). It lists no
  * file: the only paths in it are the ROOTs', the outputs' and the
  * record-removal command's, each quoted (5.17.8). */

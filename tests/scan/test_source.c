@@ -170,7 +170,7 @@ static const char *const writing_calls[] = {
     "futimes",    "lutimes",      "utimensat",   "futimens",     "utime",     "chflags",    "fchflags", "lchflags",
     "setxattr",   "fsetxattr",    "removexattr", "fremovexattr", "mkdir",     "mkdirat",    "mkfifo",   "mknod",
     "link",       "linkat",       "symlink",     "symlinkat",    "truncate",  "ftruncate",  "creat",    "mkstemp",
-    "mkdtemp",    "tmpfile",      "extent_path", "xattr_set",    "xattr_remove", "xattr_copy", "tag_add", "tag_remove",
+    "mkdtemp",    "tmpfile",      "extent_path", "xattr_set",    "xattr_remove", "xattr_copy", "xattr_fset", "tag_add", "tag_remove",
     "system",     "popen",        "fork",        "execv",        "execvp",    "execve",     "posix_spawn", "posix_spawnp",
     "clonefile",  "copyfile",     "fcopyfile",   "setattrlist",  "fsetattrlist"};
 
@@ -188,6 +188,10 @@ static void check_sources(const sources *ss, const char *const *banned_includes,
 {
 	for (size_t i = 0; i < ss->n; i++) {
 		const source *s = &ss->v[i];
+		/* qclone 9.1 W2: --record-hashes's record.c reads and writes the
+		 * hash record and nothing else; record_writes checks it alone. */
+		if (str_has_suffix(s->path, "src/scan/record.c"))
+			continue;
 		for (size_t k = 0; k < nb; k++) {
 			char *inc = P("#include \"%s", banned_includes[k]);
 			CHECK(!has_text(s->raw, inc), "%s includes %s", s->path, banned_includes[k]);
@@ -232,9 +236,11 @@ TEST(source_read_only)
 	/* The scan names only listxattr: no get, set or remove of an
 	 * attribute. */
 	const char *allowed[] = {"xattrnames_list", "xattrnames_not_supported", "list_xattr", "os_list_xattr",
-	                         "r_list_xattr"};
+	                         "r_list_xattr", "get_xattr", "scan_os_get_xattr"};
 	for (size_t i = 0; i < scan_src.n; i++) {
 		const char *code = scan_src.v[i].code;
+		if (str_has_suffix(scan_src.v[i].path, "src/scan/record.c"))
+			continue; /* record_writes */
 		for (const char *p = code; (p = strstr(p, "xattr")) != NULL; p++) {
 			const char *b = p, *e = p;
 			while (b > code && ident_char(b[-1]))
@@ -280,6 +286,68 @@ TEST(source_read_only)
 
 /* source_std_streams: across src/ (but src/cmd), nothing names stdout, and
  * only base's qc_fatal names stderr. */
+/* record_writes: --record-hashes's one writer (qclone 9.1 W2). src/scan/
+ * record.c makes exactly one writing call, xattr_fset of the hash record's
+ * attribute, and no other: no other attribute, no open for writing, nothing
+ * to stdout or stderr, no copier, tag or cleanup. */
+TEST(record_writes)
+{
+	sources all = {0};
+	load_dir(&all, "src/scan");
+	const source *rec = NULL;
+	for (size_t i = 0; i < all.n; i++)
+		if (str_has_suffix(all.v[i].path, "src/scan/record.c"))
+			rec = &all.v[i];
+	REQUIRE(rec != NULL, "src/scan/record.c wasn't found");
+	const char *banned[] = {"copier/", "tag/", "cleanup/"};
+	for (size_t k = 0; k < QC_LEN(banned); k++) {
+		char *inc = P("#include \"%s", banned[k]);
+		CHECK(!has_text(rec->raw, inc), "record.c includes %s", banned[k]);
+		free(inc);
+	}
+	int writes = 0;
+	for (size_t k = 0; k < QC_LEN(writing_calls); k++)
+		for (const char *p = rec->code; (p = find_ident(rec->code, p, writing_calls[k])) != NULL; p++) {
+			if (!called(p, writing_calls[k]))
+				continue;
+			bool ok = strcmp(writing_calls[k], "xattr_fset") == 0;
+			CHECK(ok, "record.c:%d calls %s", line_of(rec->code, p), writing_calls[k]);
+			if (ok) {
+				writes++;
+				CHECK(str_has_prefix(rec->raw + (p - rec->code), "xattr_fset(fd, HASHREC_ATTR,"),
+				      "record.c:%d: xattr_fset writes something other than the hash record", line_of(rec->code, p));
+			}
+		}
+	CHECK(writes == 1, "record.c writes in %d places; want 1", writes);
+	for (size_t k = 0; k < QC_LEN(std_names); k++)
+		for (const char *p = rec->code; (p = find_ident(rec->code, p, std_names[k])) != NULL; p++)
+			CHECK(false, "record.c:%d names %s", line_of(rec->code, p), std_names[k]);
+	for (size_t k = 0; k < QC_LEN(write_flags); k++)
+		CHECK(find_ident(rec->code, rec->code, write_flags[k]) == NULL, "record.c names %s", write_flags[k]);
+	/* Its attribute calls: get one, set one, and tell why one isn't there. */
+	const char *allowed[] = {"xattr_get", "xattr_fset", "xattr_is_missing", "xattr_not_supported", "get_xattr",
+	                         "scan_os_get_xattr"};
+	for (const char *p = rec->code; (p = strstr(p, "xattr")) != NULL; p++) {
+		const char *b = p, *e = p;
+		while (b > rec->code && ident_char(b[-1]))
+			b--;
+		while (ident_char(*e))
+			e++;
+		char *id = xstrndup(b, (size_t)(e - b));
+		const char *after = e;
+		while (*after == ' ')
+			after++;
+		if (*after == '(') {
+			bool fine = false;
+			for (size_t k = 0; k < QC_LEN(allowed) && !fine; k++)
+				fine = strcmp(id, allowed[k]) == 0;
+			CHECK(fine, "record.c:%d calls %s", line_of(rec->code, p), id);
+		}
+		p = e - 1;
+		free(id);
+	}
+}
+
 TEST(source_std_streams)
 {
 	sources all = {0};

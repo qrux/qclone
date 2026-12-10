@@ -216,6 +216,15 @@ static bool enter_mount(walk_state *w, const char *path, uint64_t dev)
 		return false;
 	}
 	scan_volume v;
+	if (s->opt.mode == SCAN_RECORD) { /* no noatime rule (call 8); records can't go on a read-only volume */
+		if (s->fsys.statfs(s->fsys.ctx, path, &v, NULL) != 0 || v.read_only) {
+			atomic_fetch_add(&s->c.mounts_not_entered, 1);
+			errlog_note(s->errs, "mount", path, "not entered: its volume is mounted read-only, so no record could be written");
+			return false;
+		}
+		clone_set(w, dev, v.can_clone);
+		return true;
+	}
 	if (s->fsys.statfs(s->fsys.ctx, path, &v, NULL) != 0 || (!v.no_atime && !v.read_only && !s->opt.ignore_noatime)) {
 		atomic_fetch_add(&s->c.mounts_no_atime, 1);
 		errlog_note(s->errs, "mount", path,
@@ -360,6 +369,12 @@ static bool visit(void *arg, const char *path, const struct stat *fi, const qerr
 	atomic_fetch_add(&s->c.bytes_found, m.size);
 	atomic_fetch_add(&g->files_found, 1);
 	atomic_fetch_add(&g->bytes_found, m.size);
+	if (s->opt.mode == SCAN_RECORD && scan_record_look(s, f, path)) {
+		atomic_store(&f->state, ST_FRESH); /* D11: not read */
+		scan_applied(s);
+		scan_check_memory(s);
+		return false;
+	}
 	if (g->hdd && m.size > 0 && s->opt.mode != SCAN_FILES_ONLY)
 		scan_look_extents(s, f, path);
 	w->found(s, f, w->arg);

@@ -43,7 +43,22 @@ typedef enum {
 	SCAN_FULL,       /* chunks and whole files (--scan) */
 	SCAN_FILES_ONLY, /* whole files only (--scan --files-only) */
 	SCAN_STUDY,      /* the mask study (--mask-study) */
+	SCAN_RECORD,     /* hash records (--record-hashes, qclone 9.1 W2): see below */
 } scan_mode;
+
+/* SCAN_RECORD (spec qclone-9.1 W2, D10, D11) reads every regular file as
+ * the scan does, through the same readers for each kind of disk, and writes
+ * each one's hash record (hashrec.h) to the file it read, through the
+ * descriptor it read it by. It's the one scan mode that writes to the trees
+ * it's given, and it writes nothing but those records: no data, mode,
+ * owner, ACL, flags, times (writing an attribute moves the change time,
+ * which no call can keep), other attribute or Finder tag; it creates,
+ * renames and removes nothing. A file whose record is fresh under the key
+ * isn't read. A file that couldn't be read, changed while it was read, or
+ * has a modification time later than its hash time gets no record; one it
+ * had is left as it was, and the error file says so. ROOTs on a volume
+ * mounted read-only are refused (exit 18), and there's no noatime rule
+ * (Q's call 8). It needs the file key: scan_record_key, before scan_run. */
 
 /* The open flags (5.2.6). O_NONBLOCK: a FIFO swapped in after the walk can't
  * hang the scan. No O_NOATIME on Linux: access times are kept by the mount
@@ -80,6 +95,10 @@ typedef struct {
  *   list_xattr  an entry's attribute names (never a value), on a symlink the
  *               link's own; 0, or -1 (xattrnames_not_supported(err) where
  *               the file system has none).
+ *   get_xattr   a regular file's hash record (SCAN_RECORD only; NULL: the
+ *               real one): the value (the caller's) and its length, or NULL
+ *               with err (xattr_is_missing(err) when there's none). It never
+ *               follows a symlink.
  *   statfs      describes the volume holding path; 0 or -1. */
 typedef struct scan_fs {
 	void *ctx;
@@ -88,6 +107,7 @@ typedef struct scan_fs {
 	int (*open_dir)(void *ctx, const char *path, qerr *err);
 	int (*open_file)(void *ctx, const char *path, int flags, qerr *err);
 	int (*list_xattr)(void *ctx, const char *path, strvec *out, qerr *err);
+	uint8_t *(*get_xattr)(void *ctx, const char *path, const char *name, size_t *n, qerr *err);
 	int (*statfs)(void *ctx, const char *path, scan_volume *out, qerr *err);
 } scan_fs;
 
@@ -181,6 +201,11 @@ typedef struct {
  * nothing (5.1.8, 5.20): NULL, with *refusal set (the caller's,
  * exit_refusal_free). */
 scan *scan_prepare(const scan_options *o, exit_refusal **refusal);
+
+/* scan_record_key hands a SCAN_RECORD scan the file key (key.h): the
+ * values the records need are derived from it, and the caller wipes its
+ * copy. Call it once, after scan_prepare and before scan_run. */
+void scan_record_key(scan *s, const uint8_t key[32]);
 
 /* scan_run reads every ROOT, counts, writes the dup log (or the mask-stats
  * file), and shows the summary on the terminal; it returns the exit status

@@ -21,5 +21,10 @@ int xattr_sys_set(const char *path, const char *name, const void *value, size_t 
 	return xattr_errno(err, ENOTSUP);
 }
 
+int xattr_sys_fset(int fd, const char *name, const void *value, size_t n, qerr *err)
+{
+	return xattr_errno(err, ENOTSUP);
+}
+
 int xattr_sys_remove(const char *path, const char *name, qerr *err) { return xattr_errno(err, ENOTSUP); }
 #endif

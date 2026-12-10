@@ -1,6 +1,7 @@
 /* scan.c: --scan and --mask-study (spec qclone-v7.3 5.1, 5.21; qclone v8). */
 #include "cmd/qclone/qclone.h"
 
+#include "key/key.h"
 #include "scan/scan.h"
 
 #include <unistd.h>
@@ -51,6 +52,8 @@ int run_scan(int term, const char *mode, const flags *f, const reading *rd, char
 	scan_mode m = SCAN_FULL;
 	if (strcmp(mode, "mask-study") == 0)
 		m = SCAN_STUDY;
+	else if (strcmp(mode, "record-hashes") == 0)
+		m = SCAN_RECORD;
 	else if (f->files_only)
 		m = SCAN_FILES_ONLY;
 	scan_hooks hooks = {.panic = true};
@@ -92,6 +95,20 @@ int run_scan(int term, const char *mode, const flags *f, const reading *rd, char
 		if (r == NULL)
 			r = exit_new(EXIT_INTERNAL, "the scan couldn't start");
 		return refuse(term, r);
+	}
+	if (m == SCAN_RECORD) {
+		/* The file key, once, behind Touch ID, after every other check and
+		 * before anything is written (W1). */
+		uint8_t key[KEY_LEN];
+		char *kp = key_path();
+		r = kp == NULL ? exit_new(EXIT_NOKEY, "no key file: $HOME isn't set") : key_open(kp, key);
+		free(kp);
+		if (r != NULL) {
+			scan_free(c.s);
+			return refuse(term, r);
+		}
+		scan_record_key(c.s, key);
+		key_wipe(key, sizeof key);
 	}
 	/* A crash: the trace to the error file, which is kept; the dup log is
 	 * left as it is, empty, since the scan's state can't be trusted

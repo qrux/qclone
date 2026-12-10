@@ -427,7 +427,7 @@ scan *scan_prepare(const scan_options *o, exit_refusal **refusal)
 	if (refusal)
 		*refusal = NULL;
 	scan *s = scan_new(o);
-	const char *flag = s->opt.mode == SCAN_STUDY ? "--mask-study" : "--scan";
+	const char *flag = s->opt.mode == SCAN_STUDY ? "--mask-study" : s->opt.mode == SCAN_RECORD ? "--record-hashes" : "--scan";
 	exit_refusal *r = NULL;
 	if (s->opt.nroots == 0)
 		r = exit_new(EXIT_USAGE, "%s needs at least one folder", flag);
@@ -436,7 +436,7 @@ scan *scan_prepare(const scan_options *o, exit_refusal **refusal)
 	if (r == NULL)
 		r = check_outputs(s);
 	if (r == NULL)
-		r = check_atime(s);
+		r = s->opt.mode == SCAN_RECORD ? scan_record_volumes(s) : check_atime(s);
 	if (r == NULL)
 		r = group_disks(s);
 	if (r == NULL)

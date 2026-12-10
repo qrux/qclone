@@ -135,6 +135,7 @@ static void define(flags *f, goflag defs[F_COUNT])
 	DEF(F_MASK_STATS_OLD, "create-fastcdc-mask-stats", GOFLAG_STRING, mask_stats);
 	DEF(F_REMOVE, "remove-revfs-xattrs", GOFLAG_BOOL, remove);
 	DEF(F_APPLY, "apply", GOFLAG_BOOL, apply);
+	DEF(F_RECORD, "record-hashes", GOFLAG_BOOL, record);
 	DEF(F_MAKE_KEY, "make-key", GOFLAG_BOOL, make_key);
 	DEF(F_SHOW_KEY, "show-key", GOFLAG_BOOL, show_key);
 	DEF(F_RECOVER_KEY, "recover-key", GOFLAG_BOOL, recover_key);
@@ -159,6 +160,10 @@ static const int survey_flags[] = {F_SURVEY, F_LAYOUT, F_PLAIN, F_NO_COLOR, -1};
 static const int scan_flags[] = {F_SCAN, F_DUPLOG, F_FILES_ONLY, READ_FLAGS, -1};
 static const int study_flags[] = {F_MASK_STUDY, F_MASK_STATS, F_MASK_STATS_OLD, READ_FLAGS, -1};
 static const int remove_flags[] = {F_REMOVE, F_APPLY, F_CROSS_MOUNTS, F_ERRORS, F_PLAIN, F_NO_COLOR, -1};
+/* qclone 9.1 W2: reads as the scan does; no noatime rule (Q's call 8), so no --ignore-noatime */
+static const int record_flags[] = {F_RECORD,  F_ERRORS, F_CACHED,    F_MEDIUM_SRC, F_READERS,       F_J,
+                                   F_MAX_READERS, F_SLOW_LANE, F_QUEUE, F_NO_LANES, F_FIXED,     F_CHUNK,
+                                   F_BUFFER, F_PLAIN, F_NO_COLOR, F_CROSS_MOUNTS, F_WORKERS, -1};
 /* qclone 9.1 W1: the key's commands take nothing else */
 static const int make_key_flags[] = {F_MAKE_KEY, -1};
 static const int show_key_flags[] = {F_SHOW_KEY, -1};
@@ -173,6 +178,7 @@ static const struct {
     {"scan", scan_flags},
     {"mask-study", study_flags},
     {"remove-revfs-xattrs", remove_flags},
+    {"record-hashes", record_flags},
     {"make-key", make_key_flags},
     {"show-key", show_key_flags},
     {"recover-key", recover_key_flags},
@@ -189,9 +195,9 @@ static const char *owner(const char *n)
 	    {"files-only", "--scan"},
 	    {"create-mask-stats", "--mask-study"},
 	    {"apply", "--remove-revfs-xattrs"},
-	    {"cross-mounts", "--scan, --mask-study or --remove-revfs-xattrs"},
+	    {"cross-mounts", "--scan, --mask-study, --record-hashes or --remove-revfs-xattrs"},
 	    {"ignore-noatime", "--scan or --mask-study"},
-	    {"workers", "--scan or --mask-study"},
+	    {"workers", "--scan, --mask-study or --record-hashes"},
 	};
 	for (size_t i = 0; i < QC_LEN(owners); i++)
 		if (strcmp(owners[i].flag, n) == 0)
@@ -284,7 +290,7 @@ static exit_refusal *flags_mode(const flags *f, const char **out)
 		const char *name;
 		int flag;
 	} all[] = {{"survey", F_SURVEY},           {"scan", F_SCAN},         {"mask-study", F_MASK_STUDY},
-	           {"remove-revfs-xattrs", F_REMOVE}, {"make-key", F_MAKE_KEY}, {"show-key", F_SHOW_KEY},
+	           {"remove-revfs-xattrs", F_REMOVE}, {"record-hashes", F_RECORD}, {"make-key", F_MAKE_KEY}, {"show-key", F_SHOW_KEY},
 	           {"recover-key", F_RECOVER_KEY}};
 	const char *modes[QC_LEN(all)];
 	size_t nm = 0;
@@ -435,7 +441,7 @@ static int run(char *const *args, size_t nargs)
 		code = refuse(t, r);
 	} else if (strcmp(mode, "survey") == 0) {
 		code = run_survey(t, &f, pos.v, pos.n, f.layout);
-	} else if (strcmp(mode, "scan") == 0 || strcmp(mode, "mask-study") == 0) {
+	} else if (strcmp(mode, "scan") == 0 || strcmp(mode, "mask-study") == 0 || strcmp(mode, "record-hashes") == 0) {
 		code = run_scan(t, mode, &f, &rd, pos.v, pos.n, args, nargs, started_wall, started_mono);
 	} else if (strcmp(mode, "remove-revfs-xattrs") == 0) {
 		code = run_remove(t, &f, pos.v, pos.n, args, nargs, started_wall, started_mono);

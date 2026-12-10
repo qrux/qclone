@@ -30,6 +30,10 @@ int xattr_list(const char *path, strvec *out, qerr *err);
 /* Sets name on path to value. 0 or -1. */
 int xattr_set(const char *path, const char *name, const void *value, size_t n, qerr *err);
 
+/* Sets name on the file open at fd (any open mode) to value: the file the
+ * descriptor holds, whatever its path names now. 0 or -1. */
+int xattr_fset(int fd, const char *name, const void *value, size_t n, qerr *err);
+
 /* Removes name from path; it's not an error if it wasn't set. 0 or -1. */
 int xattr_remove(const char *path, const char *name, qerr *err);
 

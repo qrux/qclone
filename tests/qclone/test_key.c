@@ -146,3 +146,33 @@ TEST(release_binary_has_no_test_hook)
 	CHECK(!contains(out, "key_test_use") && !contains(out, "recovery_test_cost"),
 	      "the release binary carries a test hook");
 }
+
+/* --record-hashes (qclone 9.1 W2) from the command line: with no key file
+ * it's refused (23) after its other checks and before anything is written,
+ * the error file included; its flags are --scan's reading flags,
+ * --cross-mounts and --errors, without --ignore-noatime or --duplog. */
+TEST(record_hashes_refusals)
+{
+	char *keyfile = path_join(t_tmpdir(), "none.json");
+	char **env = env_for(keyfile);
+	char *root = path_join(t_tmpdir(), "root");
+	REQUIRE(mkdir(root, 0755) == 0);
+	t_write_file(path_join(root, "a.txt"), "a", 1);
+	char *errs = path_join(t_tmpdir(), "errs.txt");
+	result r = run_notty_env(t_tmpdir(), env, ARGS("--record-hashes", "--errors", errs, root));
+	check_refusal("no key file", &r, EXIT_NOKEY, NULL);
+	CHECK(access(errs, F_OK) != 0, "the error file was created");
+	r = run_notty_env(t_tmpdir(), env, ARGS("--record-hashes"));
+	check_refusal("no folder", &r, EXIT_USAGE, NULL);
+	r = run_notty_env(t_tmpdir(), env, ARGS("--record-hashes", path_join(root, "a.txt")));
+	check_refusal("a file", &r, EXIT_NOTDIR, NULL);
+	r = run_notty_env(t_tmpdir(), env, ARGS("--record-hashes", "--ignore-noatime", root));
+	check_refusal("--ignore-noatime", &r, EXIT_FLAGS, NULL);
+	r = run_notty_env(t_tmpdir(), env, ARGS("--record-hashes", "--duplog", errs, root));
+	check_refusal("--duplog", &r, EXIT_FLAGS, NULL);
+	r = run_notty_env(t_tmpdir(), env, ARGS("--record-hashes", "--scan", root));
+	check_refusal("with --scan", &r, EXIT_FLAGS, NULL);
+	r = run_notty_env(t_tmpdir(), env, ARGS("--record-hashes", "--errors", path_join(root, "e.txt"), root));
+	check_refusal("an error file inside", &r, EXIT_INSIDE, NULL);
+	CHECK_STR(listing(root), ".\na.txt");
+}

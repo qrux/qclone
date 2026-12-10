@@ -35,7 +35,9 @@ int scan_finish(scan *s)
 	if (scan_stopped(s) != STOP_NONE && (s->duplog != NULL || s->stats != NULL))
 		scan_say(s, "stopped; writing the partial %s", s->duplog != NULL ? "dup log" : "numbers");
 	char buf[128];
-	if (s->opt.mode == SCAN_STUDY) {
+	if (s->opt.mode == SCAN_RECORD) {
+		scan_record_summary(s);
+	} else if (s->opt.mode == SCAN_STUDY) {
 		strvec block = scan_study_block(s, (mono_ns() - s->started) / NS_S);
 		if (s->stats != NULL) {
 			qerr err = {0};

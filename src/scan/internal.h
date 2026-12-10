@@ -10,6 +10,7 @@
 #include "dispatch/dispatch.h"
 #include "errlog/errlog.h"
 #include "extent/extent.h"
+#include "hashrec/hashrec.h"
 #include "rate/rate.h"
 
 #include "blake3.h"
@@ -50,6 +51,18 @@ enum {
 	ST_UNIQUE,     /* files-only: its size is unique, so it wasn't read */
 	ST_UNREADABLE, /* couldn't be opened or read */
 	ST_CHANGED,    /* changed while it was read */
+	ST_FRESH,      /* SCAN_RECORD: its record is fresh under the key, so it wasn't read */
+};
+
+/* SCAN_RECORD: what a file's record was when the walk found it. */
+enum {
+	REC_NONE,       /* none */
+	REC_FRESH,      /* fresh under the key: not read */
+	REC_STALE,      /* the key's, and the file changed since (or it was hashed no later than it changed) */
+	REC_OTHER_KEY,  /* made under another key */
+	REC_DAMAGED,    /* the key's id, and its tag doesn't check */
+	REC_MALFORMED,  /* not a record this qclone can read */
+	REC_UNREADABLE, /* there, and couldn't be read */
 };
 
 /* Why the scan stopped early (Go's stopReason strings). */
@@ -132,6 +145,7 @@ struct scan_file {
 	_Atomic uint32_t state;
 	uint8_t cid[16]; /* its content id (5.10.2), in memory only */
 	bool record;     /* it carries a user.qrux.revfs.* attribute */
+	uint8_t rec_old; /* SCAN_RECORD: REC_*, its record when the walk found it */
 
 	_Atomic int64_t dup_bytes; /* its duplicate chunk bytes (5.11.6) */
 	atomic_bool involved;      /* shares a chunk with something (5.10.7) */
@@ -261,6 +275,10 @@ typedef struct {
 	_Atomic int64_t record_files, record_dirs, record_links;
 	_Atomic int64_t chunks, chunk_bytes;
 	_Atomic int64_t applied; /* files whose content is known */
+	/* SCAN_RECORD's: records written (new, and replacing an old one), files
+	 * skipped for a fresh record, and files read that got none (a
+	 * modification time in the future, or the write failed). */
+	_Atomic int64_t rec_new, rec_replaced, rec_fresh, rec_future, rec_write_failed;
 	_Atomic int64_t xattr_notes;
 } scan_counters;
 
@@ -354,6 +372,8 @@ struct scan_stream {
 	scan_cutter *cuts;
 	int ncuts;
 	blake3_hasher *whole;
+	hashrec_stream *rec; /* SCAN_RECORD: the content tag */
+	int64_t hashed_at;   /* SCAN_RECORD: wall_ns() when the read began (call 6) */
 	bool dead; /* dropped: unreadable, changed, deferred or stopped */
 };
 
@@ -449,6 +469,10 @@ struct scan {
 	atomic_bool abandoned; /* a second Ctrl-C: reads in flight are no longer waited for */
 	atomic_bool hooked;    /* the test hook has run */
 	pthread_mutex_t run_locks[256]; /* guard files' duplicate runs, striped by file */
+
+	/* SCAN_RECORD: what's derived from the file key (NULL until
+	 * scan_record_key). */
+	hashrec_keys *rk;
 
 	/* The chunker (v8): one key for the run, shared by every thread. */
 	qac_key *key;
@@ -639,5 +663,24 @@ strvec scan_study_block(scan *s, int64_t seconds);
 
 /* finish.c */
 int scan_finish(scan *s);
+
+/* record.c: SCAN_RECORD's own (spec qclone-9.1 W2). */
+/* scan_os_get_xattr is the real scan_fs.get_xattr. */
+uint8_t *scan_os_get_xattr(void *ctx, const char *path, const char *name, size_t *n, qerr *err);
+/* scan_record_look reads f's record at path, during the walk, and sets
+ * f->rec_old; it's true when the record is fresh (the file isn't read). */
+bool scan_record_look(scan *s, scan_file *f, const char *path);
+/* scan_record_write writes the record of a file read whole that passed the
+ * after-read check, through r's descriptor. */
+void scan_record_write(scan *s, scan_reading *r);
+/* scan_record_empty records an empty file (it isn't read). */
+void scan_record_empty(scan *s, scan_file *f);
+/* scan_record_kept notes, for a file that gets no record, that the one it
+ * had is left as it was. */
+void scan_record_kept(scan *s, scan_file *f);
+/* scan_record_volumes refuses a ROOT on a volume mounted read-only (18). */
+exit_refusal *scan_record_volumes(scan *s);
+/* scan_record_summary is the summary on the terminal. */
+void scan_record_summary(scan *s);
 
 #endif

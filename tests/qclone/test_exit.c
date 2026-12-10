@@ -202,7 +202,7 @@ TEST(refusal_wording)
 		char *args[8];
 		const char *line;
 	} cases[] = {
-	    {{"--workers", "4", f->src, dst}, "qclone: --workers goes only with --scan or --mask-study (exit 16)"},
+	    {{"--workers", "4", f->src, dst}, "qclone: --workers goes only with --scan, --mask-study or --record-hashes (exit 16)"},
 	    {{"--scan", "--workers", "0", f->root}, "qclone: --workers must be 1 to 256 (exit 2)"},
 	    {{"--scan", "--create-fastcdc-mask-stats", out_d, f->root},
 	     "qclone: --create-mask-stats can't be combined with --scan (exit 16)"},

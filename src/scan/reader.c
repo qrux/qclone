@@ -85,6 +85,8 @@ void scan_reading_finish(scan_reading *r, scan_end how, const qerr *err)
 			char *p = scan_path_of(s, r->f->open);
 			errlog_log(s->errs, "read", p, "changed while it was read (a read came up short); not counted");
 			free(p);
+			if (s->opt.mode == SCAN_RECORD)
+				scan_record_kept(s, r->f);
 		}
 		break;
 	case SCAN_END_GIVEN_UP:

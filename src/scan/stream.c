@@ -50,6 +50,12 @@ scan_stream *stream_new(scan *s, scan_file *f)
 		st->whole = xmalloc(sizeof *st->whole);
 		blake3_hasher_init(st->whole);
 		break;
+	case SCAN_RECORD:
+		/* The hash time is the system clock as the read begins (call 6): an
+		 * edit during the read leaves the record stale. */
+		st->hashed_at = wall_ns();
+		st->rec = hashrec_stream_new(s->rk);
+		break;
 	}
 	return st;
 }
@@ -77,6 +83,7 @@ void stream_free(scan_stream *st)
 		vec_free(&st->cuts[i].chunks);
 	free(st->cuts);
 	free(st->whole);
+	hashrec_stream_free(st->rec);
 	pthread_mutex_destroy(&st->mu);
 	free(st);
 }
@@ -120,6 +127,8 @@ static void feed(scan_stream *st, const uint8_t *b, size_t n)
 	atomic_store_explicit(&st->at, st->cursor, memory_order_release);
 	if (st->whole != NULL)
 		blake3_hasher_update(st->whole, b, n);
+	if (st->rec != NULL)
+		hashrec_stream_update(st->rec, b, n);
 	for (int i = 0; i < st->ncuts; i++)
 		cut(&st->cuts[i], b, n);
 }
@@ -291,6 +300,8 @@ void scan_complete(scan *s, scan_stream *st)
 	case SCAN_STUDY:
 		scan_study_file(s, f, st);
 		break;
+	case SCAN_RECORD:
+		break; /* the record is written (scan_record_write) */
 	}
 	for (int i = 0; i < st->ncuts; i++)
 		vec_free(&st->cuts[i].chunks);

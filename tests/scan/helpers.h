@@ -107,6 +107,9 @@ typedef struct {
 	scan_hooks *hooks; /* the run's hooks: the test's, with test_key */
 } run_out;
 run_out run_scan(scan_options o, recorder *rec);
+/* run_scan_key is run_scan with the file key handed over before the run
+ * (--record-hashes; NULL: none). */
+run_out run_scan_key(scan_options o, recorder *rec, const uint8_t *file_key);
 void run_free(run_out *r);
 
 /* log_lines reads a dup log's records (every line must be JSON). */

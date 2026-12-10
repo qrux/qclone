@@ -8,7 +8,8 @@
 
 /* exit_section is 5.20.5's exit-status section, with the paragraph before
  * "Exit status:" as Q's amendment has it (help and --version go to
- * standard output), and v8's name for the mask study's output. */
+ * standard output), v8's name for the mask study's output, and qclone
+ * 9.1 W2's --record-hashes in 1, 3, 18 and 130. */
 static const char exit_section[] =
     "Errors never go to the terminal; they go to the error file, which is only\n"
     "created if there is an error. Everything else qclone prints goes to the\n"
@@ -19,11 +20,11 @@ static const char exit_section[] =
     "Exit status:\n"
     "  0    done\n"
     "  1    done, with errors: files that couldn't be read or copied, or changed\n"
-    "       while read, or attributes --remove-revfs-xattrs couldn't remove (the\n"
-    "       error file lists them)\n"
+    "       while read, attributes --remove-revfs-xattrs couldn't remove, or files\n"
+    "       --record-hashes couldn't record (the error file lists them)\n"
     "  2    bad usage: an unknown flag, a bad value, or a missing or extra argument\n"
-    "  3    --scan or --mask-study stopped at its memory budget (see --buffer);\n"
-    "       what it had is written, marked partial\n"
+    "  3    --scan, --mask-study or --record-hashes stopped at its memory budget\n"
+    "       (see --buffer); what it had is written, marked partial\n"
     "  4    stopped by an internal error (details in the error file)\n"
     "  10   refused: a volume isn't mounted noatime (or read-only); remount it\n"
     "       noatime as the message says, or pass --ignore-noatime\n"
@@ -37,7 +38,8 @@ static const char exit_section[] =
     "  16   refused: flags that don't go together (a copying flag with --scan,\n"
     "       two modes at once, --apply without --remove-revfs-xattrs, ...)\n"
     "  17   refused: --buffer leaves no room for the SSD hold (give 1.25G or more)\n"
-    "  18   refused: --remove-revfs-xattrs on a volume mounted read-only\n"
+    "  18   refused: --remove-revfs-xattrs or --record-hashes on a volume mounted\n"
+    "       read-only\n"
     "  19   refused: a source doesn't exist, or isn't a file, folder or link\n"
     "  20   refused: the destination exists and isn't a folder\n"
     "  21   refused: copying into itself (the destination inside a source, a\n"
@@ -52,7 +54,8 @@ static const char exit_section[] =
     "  28   refused: --make-key or --recover-key with no terminal (the codes are\n"
     "       shown, or asked for, only there)\n"
     "  130  stopped (Ctrl-C, SIGTERM or SIGHUP); --scan and --mask-study write\n"
-    "       what they had, marked partial\n"
+    "       what they had, marked partial; --record-hashes keeps the records it\n"
+    "       wrote\n"
     "A refusal changes nothing and creates nothing. Its reason goes to the\n"
     "terminal, or with no terminal to stderr as a short line that names no\n"
     "path but, at most, a volume's mount point.\n";
@@ -61,6 +64,7 @@ static const char exit_section[] =
 static const char *const usage_lines[] = {
     "       qclone --scan [flags] FOLDER [FOLDER...]",
     "       qclone --mask-study [flags] FOLDER [FOLDER...]",
+    "       qclone --record-hashes [flags] FOLDER [FOLDER...]",
     "       qclone --remove-revfs-xattrs [--apply] [flags] FOLDER [FOLDER...]",
     "       qclone --make-key | --show-key | --recover-key",
 };
@@ -114,12 +118,23 @@ TEST(help_text)
 	/* 5.20.6's sections: the wording may change, the facts can't; each flag
 	 * is there, in its section, and both come before "Exit status:". */
 	const char *scanning = strstr(usage, "\nScanning (writes nothing in the folders it reads):\n");
-	const char *removing =
-	    strstr(usage, "\nRemoving old hash records (the one mode that changes the folders it's given):\n");
+	/* qclone 9.1 W2: --record-hashes's section comes between them, and the
+	 * removal is no longer "the one mode that changes the folders". */
+	const char *recording =
+	    strstr(usage, "\nHash records (writes one attribute to each file it reads, and nothing else):\n");
+	const char *removing = strstr(usage, "\nRemoving old hash records:\n");
 	const char *exit_at = strstr(usage, "\nExit status:\n");
-	REQUIRE(scanning && removing && exit_at && scanning < removing && removing < exit_at,
-	        "the Scanning and Removing old hash records sections aren't there, in order, before Exit status");
-	char *scan_sec = xstrndup(scanning, (size_t)(removing - scanning));
+	REQUIRE(scanning && recording && removing && exit_at && scanning < recording && recording < removing &&
+	            removing < exit_at,
+	        "the Scanning, Hash records and Removing old hash records sections aren't there, in order, before Exit "
+	        "status");
+	char *scan_sec = xstrndup(scanning, (size_t)(recording - scanning));
+	char *record_sec = xstrndup(recording, (size_t)(removing - recording));
+	const char *want_record[] = {"--record-hashes", "user.ai.treeflow.file.hmac-sha256", "HMAC-SHA256",
+	                             "fresh",           "Symlinks are never followed",       "read-only is refused",
+	                             "Touch ID",        "access times may change"};
+	for (size_t i = 0; i < QC_LEN(want_record); i++)
+		CHECK(contains(record_sec, want_record[i]), "the Hash records section lacks \"%s\"", want_record[i]);
 	char *remove_sec = xstrndup(removing, (size_t)(exit_at - removing));
 	char *workers = P("performance cores, %d of them", ssdread_pcores());
 	const char *want_scan[] = {"--scan ", "--duplog FILE", "--files-only", "--cross-mounts", "--ignore-noatime",

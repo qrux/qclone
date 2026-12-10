@@ -17,7 +17,7 @@ enum {
 	F_ERRORS, F_CACHED, F_RESCUE, F_PLAIN, F_NO_COLOR, F_SIMULATE, F_VERIFY, F_SURVEY, F_LAYOUT,
 	F_BUFFER, F_SCRATCH, F_MEDIUM_SRC, F_MEDIUM_DST, F_NO_ERC, F_SCAN, F_DUPLOG, F_FILES_ONLY,
 	F_CROSS_MOUNTS, F_IGNORE_NOATIME, F_WORKERS, F_MASK_STUDY, F_MASK_STATS, F_MASK_STATS_OLD,
-	F_REMOVE, F_APPLY, F_MAKE_KEY, F_SHOW_KEY, F_RECOVER_KEY, F_VERSION, F_HELP, F_H,
+	F_REMOVE, F_APPLY, F_RECORD, F_MAKE_KEY, F_SHOW_KEY, F_RECOVER_KEY, F_VERSION, F_HELP, F_H,
 	F_COUNT
 };
 
@@ -34,7 +34,7 @@ typedef struct {
 	const char *medium_src, *medium_dst;
 	bool help, version;
 
-	bool survey, scan, mask_study, remove;
+	bool survey, scan, mask_study, remove, record;
 	const char *duplog, *mask_stats;
 	bool files_only, cross_mounts;
 	bool ignore_noatime, apply;

@@ -117,7 +117,7 @@ static void extra_lines(scan *s, strvec *out)
 void scan_snapshot(scan *s, status_snapshot *sn)
 {
 	int64_t now = mono_ns();
-	static const char *const modes[] = {"scan", "files-only", "study"};
+	static const char *const modes[] = {"scan", "files-only", "study", "record"};
 	sn->now = now;
 	sn->start = s->started;
 	status_set(&sn->mode, modes[s->opt.mode]);

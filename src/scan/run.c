@@ -82,6 +82,10 @@ bool scan_all_walked(scan *s)
 bool scan_found(scan *s, scan_file *f, bool hdd)
 {
 	if (f->m.size == 0) {
+		if (s->opt.mode == SCAN_RECORD) {
+			scan_record_empty(s, f); /* opened, checked and recorded, not read */
+			return false;
+		}
 		memcpy(f->cid, scan_empty_id, 16);
 		atomic_store(&f->state, ST_DONE);
 		scan_applied(s);
@@ -375,6 +379,8 @@ static void control_stop(control *c)
  * file), and shows the summary on the terminal. */
 int scan_run(scan *s)
 {
+	if (s->opt.mode == SCAN_RECORD && s->rk == NULL)
+		qc_fatal("--record-hashes ran without the file key");
 	scan_no_materialize(); /* dataless files: not downloaded by reading (5.2.7); skipped anyway */
 	control *c = control_start(s);
 	read_all(s);
@@ -446,6 +452,7 @@ void scan_ready(scan *s)
 		scan_init_study(s);
 		break;
 	case SCAN_FILES_ONLY:
+	case SCAN_RECORD:
 		break;
 	}
 	int ssds = 0;

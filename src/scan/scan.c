@@ -45,6 +45,8 @@ scan *scan_new(const scan_options *o)
 		s->opt.sim = d;
 	}
 	s->fsys = o->fs != NULL ? *o->fs : scan_os();
+	if (s->fsys.get_xattr == NULL)
+		s->fsys.get_xattr = scan_os().get_xattr;
 	s->verb = o->mode == SCAN_STUDY ? "study" : "scan";
 	s->ft = xcalloc(1, sizeof *s->ft);
 	pthread_mutex_init(&s->ft->mu, NULL);
@@ -163,5 +165,9 @@ void scan_free(scan *s)
 		pthread_mutex_destroy(&s->run_locks[i]);
 	pthread_rwlock_destroy(&s->apply_mu);
 	stop_destroy(&s->stop);
+	if (s->rk != NULL) {
+		hashrec_keys_wipe(s->rk);
+		free(s->rk);
+	}
 	free(s);
 }

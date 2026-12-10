@@ -31,6 +31,13 @@ int xattr_sys_set(const char *path, const char *name, const void *value, size_t 
 	return 0;
 }
 
+int xattr_sys_fset(int fd, const char *name, const void *value, size_t n, qerr *err)
+{
+	if (fsetxattr(fd, name, n ? value : NULL, n, 0, 0) < 0)
+		return xattr_errno(err, errno);
+	return 0;
+}
+
 int xattr_sys_remove(const char *path, const char *name, qerr *err)
 {
 	if (removexattr(path, name, XATTR_NOFOLLOW) < 0)

@@ -108,10 +108,14 @@ void scan_finish_read(scan *s, scan_reading *r)
 		           "changed while it was read (its size, modification time or change time moved, or a read came up "
 		           "short); not counted");
 		free(p);
+		if (s->opt.mode == SCAN_RECORD)
+			scan_record_kept(s, r->f);
 		return;
 	}
 	atomic_fetch_add(&r->f->group->files_read, 1);
 	atomic_fetch_add(&s->c.files_read, 1);
+	if (s->opt.mode == SCAN_RECORD)
+		scan_record_write(s, r);
 	scan_complete(s, r->st);
 }
 
@@ -125,6 +129,8 @@ void scan_unreadable(scan *s, scan_file *f, const qerr *err)
 	errlog_log(s->errs, "read", p, msg);
 	free(p);
 	free(msg);
+	if (s->opt.mode == SCAN_RECORD)
+		scan_record_kept(s, f);
 }
 
 /* scan_open_failed records a file that couldn't be opened: changed (it
@@ -140,6 +146,8 @@ void scan_open_failed(scan *s, scan_file *f, const qerr *err, bool changed)
 	char *p = scan_path_of(s, f->open);
 	errlog_log(s->errs, "open", p, err->msg);
 	free(p);
+	if (s->opt.mode == SCAN_RECORD)
+		scan_record_kept(s, f);
 }
 
 typedef struct {

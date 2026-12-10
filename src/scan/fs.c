@@ -64,6 +64,7 @@ scan_fs scan_os(void)
 	    .open_dir = os_open_dir,
 	    .open_file = os_open_file,
 	    .list_xattr = os_list_xattr,
+	    .get_xattr = scan_os_get_xattr, /* record.c */
 	    .statfs = os_statfs,
 	};
 }

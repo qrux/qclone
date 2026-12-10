@@ -73,6 +73,8 @@ static void c_release(void *ctx, dispatch_file *d)
 		char *p = scan_path_of(s, sf->r.f->open);
 		errlog_log(s->errs, "read", p, "changed while it was read (a read came up short); not counted");
 		free(p);
+		if (s->opt.mode == SCAN_RECORD)
+			scan_record_kept(s, sf->r.f);
 	} else if (atomic_load(&sf->gone) || atomic_load(&sf->r.failed)) {
 		stream_drop(sf->r.st);
 	} else {

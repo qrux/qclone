@@ -772,7 +772,9 @@ static void term_write(void *ctx, const char *s, size_t n)
 	pthread_mutex_unlock(&t->mu);
 }
 
-run_out run_scan(scan_options o, recorder *rec)
+run_out run_scan(scan_options o, recorder *rec) { return run_scan_key(o, rec, NULL); }
+
+run_out run_scan_key(scan_options o, recorder *rec, const uint8_t *file_key)
 {
 	run_out out = {0};
 	term_buf *t = xcalloc(1, sizeof *t);
@@ -789,6 +791,8 @@ run_out run_scan(scan_options o, recorder *rec)
 	o.hooks = h;
 	out.hooks = h;
 	out.s = scan_prepare(&o, &out.ref);
+	if (out.s != NULL && file_key != NULL)
+		scan_record_key(out.s, file_key);
 	if (out.s != NULL)
 		out.code = scan_run(out.s);
 	pthread_mutex_lock(&t->mu);
