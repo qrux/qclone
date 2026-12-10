@@ -10,13 +10,16 @@ replaces: ~/proj/qclone/docs/plan/qclone-9-next-session-r2.md
 
 ## 1. Status
 
-W1 is committed (`849d64d`). Copy mode's open-files fix is committed (`0fed325`). **W2 (`--record-hashes`) is built
-and tested, and not committed**, unless Q has said to since: check `git status` first. `make test` at a soft limit of
+W1 is committed (`849d64d`). Copy mode's open-files fix is committed (`0fed325`). **W2 (`--record-hashes`) is built,
+tested and committed** (`1bfaf65`). `make test` at a soft limit of
 256 gave 334 passed, 0 failed, 2 skipped, and `make linux-check` passes. Nothing is pushed.
 
-**Next: W3** (the report mode reads records), after asking Q **call 7**: does plain `--scan` (and its dup log) trust
-records too? Then W4 after **call 9** (the report format), W5 to W7. Call 10 (`queries/duplog/backed-up.jq`) is at
-W7; that file stays uncommitted until then.
+**Call 7 is ruled** (Q, December 10th, 07:54 UTC, asked "should plain `--scan` keep reading every file and ignore
+hash records?"): "Leave it alone." Plain `--scan` and its dup log don't change: no key, no record read, every file
+read. W3's record-reading applies to the report mode only.
+
+**Next: W3 with W4** (the report mode, which W3's reading belongs to), after asking Q **call 9** (the report
+format). Then W5 to W7. Call 10 (`queries/duplog/backed-up.jq`) is at W7; that file stays uncommitted until then.
 
 ## 2. Read first
 
@@ -53,7 +56,7 @@ The spec: W3 to W7, and "Still Q's calls".
 - Q runs anything that needs Q's terminal or Touch ID. Claude runs builds and tests itself, at Q's shells' open-files
   limit, `(ulimit -Sn 256; make test)`, and reads its own logs without asking (Q, December 10th: "Read any fucking
   logs from this session or its commands").
-- Commit only when Q asks. Commits holding Claude's code have Claude as author and committer (`git -c
+- Commits: Claude commits its finished work (relayed as Q's rule, "Commit yourself."); pushes wait for Q. Commits holding Claude's code have Claude as author and committer (`git -c
   user.name=Claude -c user.email=noreply@anthropic.com commit`), and the message ends with `Co-authored-by: Q
   <Q_EMAIL>`, where the address is `Q_EMAIL` in `~/proj/ghmove/identity.conf`, read at commit time and never
   copied into a doc. No pushes.
@@ -62,7 +65,8 @@ The spec: W3 to W7, and "Still Q's calls".
 
 ## 5. Open for Q
 
-- Whether to commit W2 (asked at the end of the W2 session).
+- W2 is committed (`1bfaf65`), on "Commit yourself." as relayed to this session (Q's message itself wasn't seen
+  here).
 - A real `--record-hashes` run on Q's own folders is Q's to do (Touch ID). It needs `~/.config/treeflow.ai/file-key.json`,
   which Q made on December 10th (r2, section 6).
 - `copier/queue_measured` flaked once under `-j8` load (r3, section 6). Watch it.
