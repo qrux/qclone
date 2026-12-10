@@ -6,7 +6,8 @@
  * against the index. No file's contents are ever read; each folder is listed
  * once (getattrlistbulk on macOS: names, types, sizes and times in bulk).
  *
- * Matching is by name, size and mtime anywhere under DEST: the path plays no
+ * Matching is by name and size anywhere under DEST, with a DEST mtime the same
+ * as or newer than SOURCE's (older by at most --mtime-slop): the path plays no
  * part. It is a fast check, not a proof: a file with the same name, size and
  * mtime but different bytes counts as copied.
  *
@@ -191,10 +192,9 @@ static bool idx_has(uint64_t h, int64_t mtime)
 			continue;
 		if (opt_no_mtime)
 			return true;
-		int64_t d = idx[i].mtime - mtime;
-		if (d < 0)
-			d = -d;
-		if (d <= opt_slop)
+		/* a copy may be newer than its original (Q: "so long as the DEST
+		 * mtime is newer, that's ok"); older only by the slop */
+		if (idx[i].mtime >= mtime - opt_slop)
 			return true;
 	}
 	return false;
@@ -799,7 +799,8 @@ static void usage(FILE *f)
 	fputs("usage: qcopied [options] -o OUTDIR SOURCE DEST [DEST...]\n"
 	      "\n"
 	      "Checks, by name, size and modification time only, whether every file under\n"
-	      "SOURCE has a copy somewhere under the DEST folders. Reads no file's contents.\n"
+	      "SOURCE has a copy somewhere under the DEST folders (any path; the copy's\n"
+	      "mtime the same or newer). Reads no file's contents.\n"
 	      "A folder is safe once everything in it is found or safe, all the way down.\n"
 	      "\n"
 	      "  -o OUTDIR         where the reports go (not inside SOURCE or any DEST):\n"
@@ -810,7 +811,7 @@ static void usage(FILE *f)
 	      "  -j N              folders listed at once (default 8)\n"
 	      "  --timeout SEC     give up on a folder whose listing takes longer (default 30)\n"
 	      "  --max-stalls N    stop after this many stalled folders (default 32)\n"
-	      "  --mtime-slop SEC  mtimes this close count as equal (default 2: FAT/exFAT)\n"
+	      "  --mtime-slop SEC  a DEST copy may be newer, or older by this much (default 2: FAT/exFAT)\n"
 	      "  --no-mtime        match by name and size only\n"
 	      "  --no-ignore       count .DS_Store, ._* and the volume's housekeeping folders\n"
 	      "  --version, --help\n"
@@ -947,7 +948,7 @@ int main(int argc, char **argv)
 
 	printf("qcopied %s: %d DEST folder(s), -j %d, timeout %llds, %s\n", QCOPIED_VERSION, ndst, opt_jobs,
 	       (long long)(opt_timeout_ns / 1000000000LL),
-	       opt_no_mtime ? "match name+size" : "match name+size+mtime");
+	       opt_no_mtime ? "match name+size" : "match name+size, DEST mtime >= SOURCE's");
 	fflush(stdout);
 
 	bool whole = walk(dst, ndst, false);

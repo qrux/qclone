@@ -26,8 +26,10 @@ fresh() {
 	mk "$T/src/d/e/deep.bin" deepdata;  mk "$T/dst/elsewhere/deep.bin" deepdata
 	mk "$T/src/d/.DS_Store" junk
 	mk "$T/src/d/._deep.bin" junk
-	# f: same name and size, mtime a day off
+	# f: same name and size, the copy a day newer: found
 	mk "$T/src/f/t.txt" tt 202001011200; mk "$T/dst/f/t.txt" tt 202001021200
+	# q: same name and size, the copy a day older: missing
+	mk "$T/src/q/u.txt" tt 202001021200; mk "$T/dst/q/u.txt" tt 202001011200
 	# g: same name, size differs
 	mk "$T/src/g/s.txt" abc;  mk "$T/dst/g/s.txt" abcd
 	# h: a symlink, copied as a symlink
@@ -50,17 +52,17 @@ fresh
 "$BIN" -o "$T/out" "$T/src" "$T/dst" > "$T/stdout.txt" 2>&1; rc=$?
 check "complete run exits 0" "$rc" 0
 check "safe-dirs" "$(sed "s|^$T/src/||" "$T/out/safe-dirs.txt" | sort | tr '\n' ' ' | sed 's/ $//')" \
-	"a c d h m n s"
+	"a c d f h m n s"
 check "not-copied" "$(cut -f1,2 "$T/out/not-copied.txt" | sed "s|$T/src/||" | sort | tr '\n' ' ' | sed 's/ $//')" \
-	"$(printf 'missing\tb/gone.txt missing\tf/t.txt missing\tg/s.txt special\ti/p')"
+	"$(printf 'missing\tb/gone.txt missing\tg/s.txt missing\tq/u.txt special\ti/p')"
 check "errors: j/k unreadable" "$(cut -f1,2,4 "$T/out/errors.txt" | sed "s|$T/src/||" | tr '\n' ' ' | sed 's/ $//')" \
 	"$(printf 'source\tlist\tj/k')"
 check "summary says complete" "$(head -1 "$T/out/summary.txt")" complete
 check "stdout has no paths" "$(grep -c "$T" "$T/stdout.txt")" 0
 
-# 2. --no-mtime finds f
+# 2. --no-mtime finds q
 "$BIN" --no-mtime -o "$T/out" "$T/src" "$T/dst" > /dev/null 2>&1
-check "--no-mtime: f safe" "$(grep -c "/src/f$" "$T/out/safe-dirs.txt")" 1
+check "--no-mtime: q safe" "$(grep -c "/src/q$" "$T/out/safe-dirs.txt")" 1
 
 # 3. --mtime-slop 0 loses m
 "$BIN" --mtime-slop 0 -o "$T/out" "$T/src" "$T/dst" > /dev/null 2>&1
@@ -73,7 +75,7 @@ check "--no-ignore: d not safe" "$(grep -c "/src/d$" "$T/out/safe-dirs.txt")" 0
 # 5. everything copied: only the top folder is listed
 fresh
 chmod u+rwx "$T/src/j/k"
-rm -rf "$T/src/b" "$T/src/f" "$T/src/g" "$T/src/i" "$T/src/j"
+rm -rf "$T/src/b" "$T/src/q" "$T/src/g" "$T/src/i" "$T/src/j"
 "$BIN" -o "$T/out" "$T/src" "$T/dst" > /dev/null 2>&1; rc=$?
 check "all copied: exit 0" "$rc" 0
 check "all copied: only SOURCE listed" "$(cat "$T/out/safe-dirs.txt")" "$T/src"
