@@ -18,8 +18,11 @@ tested and committed** (`1bfaf65`). `make test` at a soft limit of
 hash records?"): "Leave it alone." Plain `--scan` and its dup log don't change: no key, no record read, every file
 read. W3's record-reading applies to the report mode only.
 
-**Next: W3 with W4** (the report mode, which W3's reading belongs to), after asking Q **call 9** (the report
-format). Then W5 to W7. Call 10 (`queries/duplog/backed-up.jq`) is at W7; that file stays uncommitted until then.
+**Call 9 is ruled** (Q, 07:55 UTC, asked "should the two safe-to-delete reports be JSON Lines with a header, like the
+dup log?"): "sure". Both reports are JSON Lines with a header, as the dup log is: paths exact, base64 for names that
+aren't UTF-8.
+
+**Next: W3 with W4** (the report mode, which W3's reading belongs to). Then W5 to W7. Call 10 (`queries/duplog/backed-up.jq`) is at W7; that file stays uncommitted until then.
 
 ## 2. Read first
 
