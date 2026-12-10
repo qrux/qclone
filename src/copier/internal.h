@@ -444,6 +444,11 @@ int cp_copy_plain(const char *src, const char *dst, qerr *err);
 
 #define CP_BATCH_BYTES (256LL << 20)
 #define CP_BATCH_FILES 1000
+/* A batch's parts stay open until it's installed (with --verify, two
+ * batches), and the readers hold source files open, so copy mode splits the
+ * open-files limit, less QC_FD_RESERVE: half for the readers, half for the
+ * batches. cp_fd_split gives both halves for a limit. */
+void cp_fd_split(int limit, bool ordered, bool verify, int *max_open, int *batch_files);
 #define CP_BATCH_TIME (2 * NS_S)
 #define CP_HEAD_DEPTH 4 /* reads in flight at once on the writer's next region */
 
@@ -493,6 +498,7 @@ struct cp_ordered {
 	cp_filevec open;   /* parts open, still being written */
 	int64_t b_bytes;
 	int b_files;
+	int batch_files; /* the most files in a batch: CP_BATCH_FILES, or fewer to fit the open-files limit */
 	int64_t b_start; /* mono_ns; 0: none */
 
 	_Atomic int64_t batches, flush_time;

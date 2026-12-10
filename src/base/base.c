@@ -1,10 +1,13 @@
 /* base.c: see base.h. */
 #include "base.h"
 
+#include <limits.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <pthread/qos.h>
+#include <sys/sysctl.h>
 #endif
 
 _Noreturn void qc_fatal(const char *fmt, ...)
@@ -766,4 +769,39 @@ ssize_t pread_full(int fd, void *p, size_t n, off_t off)
 		got += (size_t)r;
 	}
 	return (ssize_t)got;
+}
+
+/* --- the open-files limit ------------------------------------------------ */
+
+int fd_limit(void)
+{
+	struct rlimit lim;
+	if (getrlimit(RLIMIT_NOFILE, &lim) != 0)
+		return 256;
+	if (lim.rlim_cur == RLIM_INFINITY || lim.rlim_cur > (rlim_t)INT_MAX)
+		return INT_MAX;
+	return (int)lim.rlim_cur;
+}
+
+int fd_limit_raise(void)
+{
+	struct rlimit lim;
+	if (getrlimit(RLIMIT_NOFILE, &lim) != 0)
+		return fd_limit();
+	rlim_t want = lim.rlim_max;
+#ifdef __APPLE__
+	/* macOS refuses RLIM_INFINITY and anything above kern.maxfilesperproc. */
+	int per = 0;
+	size_t n = sizeof per;
+	if (sysctlbyname("kern.maxfilesperproc", &per, &n, NULL, 0) == 0 && per > 0 && (rlim_t)per < want)
+		want = (rlim_t)per;
+	if (want == RLIM_INFINITY)
+		want = (rlim_t)OPEN_MAX;
+#endif
+	if (want > lim.rlim_cur) {
+		lim.rlim_cur = want;
+		if (setrlimit(RLIMIT_NOFILE, &lim) != 0) {
+		}
+	}
+	return fd_limit();
 }

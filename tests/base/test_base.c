@@ -2,6 +2,8 @@
  * channel, the wait group, the stop token, the map, the string builder. */
 #include "t.h"
 
+#include <sys/resource.h>
+
 TEST(path_clean_matches_go)
 {
 	/* Go's path/filepath cleantests (Unix). */
@@ -202,4 +204,19 @@ TEST(u64map_churn)
 	CHECK_INT(m.n, 8);
 	CHECK(m.cap <= 64, "the map grew to %zu for 8 entries", m.cap);
 	u64map_free(&m);
+}
+
+/* fd_limit_raise lifts a soft open-files limit of 256 (macOS's default for a
+ * program started from a shell) as far as the hard limit allows. */
+TEST(fd_limit_raises)
+{
+	struct rlimit lim;
+	REQUIRE(getrlimit(RLIMIT_NOFILE, &lim) == 0, "getrlimit");
+	if (lim.rlim_max != RLIM_INFINITY && lim.rlim_max <= 256)
+		t_skip("the hard limit is %llu", (unsigned long long)lim.rlim_max);
+	lim.rlim_cur = 256;
+	REQUIRE(setrlimit(RLIMIT_NOFILE, &lim) == 0, "setrlimit 256");
+	CHECK(fd_limit() == 256, "fd_limit says %d", fd_limit());
+	int n = fd_limit_raise();
+	CHECK(n > 256 && n == fd_limit(), "raised to %d; fd_limit says %d", n, fd_limit());
 }

@@ -459,6 +459,7 @@ int main(int argc, char **argv)
 {
 	signals_init();
 	crash_install();
+	fd_limit_raise(); /* macOS starts a shell's programs at 256 open files */
 	return run(argv + 1, (size_t)(argc - 1));
 }
 

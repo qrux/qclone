@@ -230,4 +230,17 @@ int dprintf_all(int fd, const char *fmt, ...) QC_PRINTF(2, 3);
 /* pread(2) up to n, retrying on EINTR; returns bytes (short only at EOF) or -1. */
 ssize_t pread_full(int fd, void *p, size_t n, off_t off);
 
+/* --- the open-files limit ------------------------------------------------ */
+
+/* QC_FD_RESERVE is the descriptors kept back from any budget computed from
+ * the limit: stdio, logs, the error file, attribute and directory work. */
+#define QC_FD_RESERVE 64
+/* fd_limit is the soft open-files limit now (RLIMIT_NOFILE), at most
+ * INT_MAX; 256, macOS's default, if it can't be read. */
+int fd_limit(void);
+/* fd_limit_raise raises the soft limit as far as the system allows (the hard
+ * limit, and on macOS kern.maxfilesperproc), once at startup; it returns the
+ * limit after. A failure leaves the limit as it was. */
+int fd_limit_raise(void);
+
 #endif

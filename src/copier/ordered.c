@@ -25,12 +25,23 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+void cp_fd_split(int limit, bool ordered, bool verify, int *max_open, int *batch_files)
+{
+	/* Without the ordered writer, each file being copied holds its source
+	 * and its part, so the readers' half pays for both. */
+	int budget = QC_MAX(2, limit - QC_FD_RESERVE);
+	*max_open = QC_MAX(1, QC_MIN(DISPATCH_MAX_OPEN_FILES, budget / 2));
+	*batch_files = ordered ? QC_MAX(1, QC_MIN(CP_BATCH_FILES, budget / 2 / (verify ? 2 : 1))) : CP_BATCH_FILES;
+}
+
 cp_ordered *cp_ordered_new(copier *e, int64_t ram, cp_scratch *sc)
 {
 	cp_ordered *w = xcalloc(1, sizeof *w);
 	w->e = e;
 	w->ram = ram;
 	w->scratch = sc;
+	int max_open;
+	cp_fd_split(fd_limit(), true, e->opt.verify, &max_open, &w->batch_files);
 	pthread_mutex_init(&w->mu, NULL);
 	pthread_cond_init(&w->cond, NULL);
 	return w;
@@ -354,7 +365,7 @@ static bool batch_due(cp_ordered *w)
 {
 	if (w->b_files == 0 && w->b_bytes == 0 && w->later.n == 0 && w->verify.n == 0)
 		return false;
-	if (w->b_bytes >= CP_BATCH_BYTES || w->b_files >= CP_BATCH_FILES)
+	if (w->b_bytes >= CP_BATCH_BYTES || w->b_files >= w->batch_files)
 		return true;
 	return w->b_start != 0 && mono_ns() - w->b_start >= CP_BATCH_TIME;
 }

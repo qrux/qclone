@@ -1344,6 +1344,8 @@ copier *copier_new(const plan *p, copier_options opt)
 	    .read_at = cb_read_at,
 	    .trouble = cb_trouble,
 	};
+	int batch_files;
+	cp_fd_split(fd_limit(), e->ordered != NULL, opt.verify, &d.max_open, &batch_files);
 	dispatch_ahead a = {e->ordered, cp_ordered_ahead}; /* left out without the ordered writer */
 	e->d = dispatch_new(&c, e->ordered ? &a : NULL, d, now);
 	return e;

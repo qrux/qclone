@@ -3,6 +3,7 @@
 #include "helpers.h"
 
 #include <dirent.h>
+#include <sys/resource.h>
 
 /* run_ordered copies to a destination treated as spinning, recording
  * writes. */
@@ -152,6 +153,95 @@ TEST(ordered_batches)
 	CHECK(s.batches >= 3, "%lld batches for 2,300 files", (long long)s.batches);
 	CHECK(l.back.n == 0, "the head went back %zu times", l.back.n);
 	same_tree(src, dst);
+}
+
+/* soft_limit sets this test's soft open-files limit (each test is its own
+ * process) and returns the one before. */
+static rlim_t soft_limit(rlim_t n)
+{
+	struct rlimit lim;
+	REQUIRE(getrlimit(RLIMIT_NOFILE, &lim) == 0, "getrlimit");
+	rlim_t was = lim.rlim_cur;
+	lim.rlim_cur = n;
+	REQUIRE(setrlimit(RLIMIT_NOFILE, &lim) == 0, "setrlimit %llu", (unsigned long long)n);
+	return was;
+}
+
+static spec *many_files(char (**names)[32], int n)
+{
+	spec *files = xcalloc((size_t)n, sizeof *files);
+	*names = xcalloc((size_t)n, 32);
+	for (int i = 0; i < n; i++) {
+		snprintf((*names)[i], 32, "d%d/f%04d", i / 500, i);
+		files[i] = (spec){(*names)[i], 100, 0};
+	}
+	return files;
+}
+
+/* Many small files under a limit of 256 open files: the batches shrink to
+ * fit it, with and without --verify, and nothing fails with "too many open
+ * files" (a batch of 1,000 open parts did, in a shell). */
+TEST(ordered_batches_low_limit)
+{
+	for (int k = 0; k < 2; k++) {
+		const char *base = t_tmpdir();
+		char *top = jn(base, k ? "verify" : "plain");
+		mkdir(top, 0755);
+		char *src = jn(top, "s"), *dst = jn(top, "d");
+		char(*names)[32];
+		spec *files = many_files(&names, 2300);
+		make_tree(src, files, 2300);
+		rlim_t was = soft_limit(256); /* macOS's default for a program started from a shell */
+		copier_options o = opts(jn(top, "e.txt"));
+		o.verify = k == 1;
+		write_log l;
+		copier *e = RUN_ORDERED(o, NULL, NULL, &l, slash(src), dst);
+		status_snapshot s = snap(e);
+		soft_limit(was);
+		REQUIRE(e->ordered->batch_files < CP_BATCH_FILES, "a batch of %d files under a limit of 256",
+		        e->ordered->batch_files);
+		REQUIRE(s.errors == 0 && s.files_done == 2300, "verify %d: done %lld, errors %lld (%s)", k,
+		        (long long)s.files_done, (long long)s.errors, status_str(s.last_error));
+		same_tree(src, dst);
+	}
+}
+
+/* The same files to a destination treated as an SSD: the readers' open
+ * files fit the limit too. */
+TEST(copy_low_limit)
+{
+	const char *base = t_tmpdir();
+	char *src = jn(base, "s"), *dst = jn(base, "d");
+	char(*names)[32];
+	spec *files = many_files(&names, 2300);
+	make_tree(src, files, 2300);
+	rlim_t was = soft_limit(256);
+	copier_options o = opts(jn(base, "e.txt"));
+	o.dst_medium = "ssd";
+	copier *e = run((const char *const[]){slash(src), dst, NULL}, o, NULL);
+	status_snapshot s = snap(e);
+	soft_limit(was);
+	REQUIRE(e->ordered == NULL, "an ordered writer for an SSD destination");
+	REQUIRE(s.errors == 0 && s.files_done == 2300, "done %lld, errors %lld (%s)", (long long)s.files_done,
+	        (long long)s.errors, status_str(s.last_error));
+	same_tree(src, dst);
+}
+
+/* The split of the limit: the readers' half and the batches' half, the
+ * batches halved again for --verify, and never below one. */
+TEST(fd_split)
+{
+	int mo, bf;
+	cp_fd_split(256, true, false, &mo, &bf);
+	CHECK(mo == 96 && bf == 96, "256, ordered: %d readers, %d a batch", mo, bf);
+	cp_fd_split(256, true, true, &mo, &bf);
+	CHECK(mo == 96 && bf == 48, "256, ordered, verify: %d readers, %d a batch", mo, bf);
+	cp_fd_split(256, false, false, &mo, &bf);
+	CHECK(mo == 96 && bf == CP_BATCH_FILES, "256, unordered: %d readers, %d a batch", mo, bf);
+	cp_fd_split(1 << 20, true, true, &mo, &bf);
+	CHECK(mo == DISPATCH_MAX_OPEN_FILES && bf == CP_BATCH_FILES, "a big limit: %d readers, %d a batch", mo, bf);
+	cp_fd_split(10, true, true, &mo, &bf);
+	CHECK(mo == 1 && bf == 1, "a tiny limit: %d readers, %d a batch", mo, bf);
 }
 
 /* --verify reads each batch back before it's installed. */
