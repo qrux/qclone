@@ -303,3 +303,29 @@ release:
 brew-check:
 	@cd $(ROOT) && owner=$$(git remote get-url origin | sed -E 's#^git@[^:]+:([^/]+)/.*#\1#') && \
 	$(CLEANLOGGED) sh -c "brew tap $$owner/tap && brew audit --strict --online $$owner/tap/qclone && brew install --build-from-source $$owner/tap/qclone && brew test $$owner/tap/qclone && qclone --version"
+
+# --- qcopied: has a failing drive been copied off? (tools/qcopied) ----------
+# A separate small program: metadata only (name, size, mtime), one listing
+# per folder, no file contents read; folders marked safe as in spec 9.1 D3-D6.
+
+$(B)/qcopied/qcopied: $(ROOT)/tools/qcopied/qcopied.c
+	@mkdir -p $(dir $@) && $(CC) -O2 -g -std=gnu17 -Wall -Wextra -Wshadow $(WERROR) -o $@ $< -lpthread
+
+## qcopied: build build/qcopied/qcopied
+qcopied: $(B)/qcopied/qcopied
+
+## qcopied-test: qcopied's tests on generated trees under build/qcopied/t (plain, ASan+UBSan, TSan)
+qcopied-test:
+	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qcopied/qcopied && \
+	$(CC) -O1 -g -std=gnu17 -Wall -Wextra $(WERROR) -fsanitize=address,undefined -fno-omit-frame-pointer -o $(B)/qcopied/qcopied-asan tools/qcopied/qcopied.c -lpthread && \
+	$(CC) -O1 -g -std=gnu17 -fsanitize=thread -o $(B)/qcopied/qcopied-tsan tools/qcopied/qcopied.c -lpthread && \
+	$(LOGGED) sh -c 'for b in qcopied qcopied-asan qcopied-tsan; do echo "== $$b"; tools/qcopied/test.sh build/qcopied/$$b || exit 1; done'
+
+## qcopied-check SRC=/path DEST="/path [/path...]" OUT=/path [ARGS="--no-mtime ..."]: is
+##   everything under SRC copied somewhere under DEST? Metadata only; reads no file's contents.
+##   Reports (with paths) go to OUT, which must exist and be outside SRC and DEST:
+##   safe-dirs.txt, not-copied.txt, errors.txt, summary.txt. The log gets counts only;
+##   logged by cleanlog, which redacts the paths in the recorded command line.
+qcopied-check:
+	@test -n "$(SRC)" -a -n "$(DEST)" -a -n "$(OUT)" || { echo 'usage: make qcopied-check SRC=/path DEST="/path [/path...]" OUT=/path [ARGS="--no-mtime ..."]'; exit 2; }
+	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qcopied/qcopied && mkdir -p "$(OUT)" && cleanlog -n $@ -- build/qcopied/qcopied $(ARGS) -o "$(OUT)" "$(SRC)" $(DEST)
