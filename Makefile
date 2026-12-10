@@ -4,8 +4,8 @@
 #
 # Each target's output shows live on the terminal and is saved by the
 # project's log tool (log= in .treeflow/project-type; runlog) to
-# _logs/<target>-<UTC stamp>.log at the repo root; say kk when it finishes.
-# _logs must be the link into ~/jorp/qclone/logs (make -C ~/jorp proj-qclone).
+# logs/<target>-<UTC stamp>.log at the repo root; say kk when it finishes.
+# logs/ is a plain folder that git ignores (~/jorp retired, December 10th, 2026).
 #
 # Nothing here prints private paths: the tests and the demo use generated
 # files, and qclone never writes to stdout at all (but --help and --version):
@@ -230,17 +230,17 @@ survey:
 ##   the log through script(1), since qclone writes nothing to stdout; logged by cleanlog, which
 ##   redacts paths. DUPLOG lists every duplicated file by path; it must be outside DIR and not
 ##   exist yet. The error file (stall records, the run's bounds; it names paths, so it stays
-##   out of _logs) is <stamp>-qclone-errors.txt in the repo folder, as qclone's default.
+##   out of logs/) is <stamp>-qclone-errors.txt in the repo folder, as qclone's default.
 scan:
 	@test -n "$(DIR)" || { echo "usage: make scan DIR=/path/to/folder [DUPLOG=file] [BUFFER=8G] [WORKERS=N] [IGNORE_NOATIME=1] [FILES_ONLY=1]"; exit 2; }
 	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qclone && cleanlog -n $@ -- $(ONTTY) build/qclone --scan $(if $(FILES_ONLY),--files-only) $(if $(IGNORE_NOATIME),--ignore-noatime) $(if $(BUFFER),--buffer $(BUFFER)) $(if $(WORKERS),--workers $(WORKERS)) $(if $(DUPLOG),--duplog "$(DUPLOG)") "$(DIR)"
 
 ## mask-study DIR=/path [IGNORE_NOATIME=1] [BUFFER=8G]: read-only; compares six mask candidates
 ##   for Chk-PHTE on DIR's files (spec v7.3 5.21, under v8's chunker). Numbers only, on the
-##   terminal, in the log, and in _logs/mask-study-<UTC stamp>.txt (the block to paste into chat).
+##   terminal, in the log, and in logs/mask-study-<UTC stamp>.txt (the block to paste into chat).
 mask-study:
 	@test -n "$(DIR)" || { echo "usage: make mask-study DIR=/path/to/folder [IGNORE_NOATIME=1] [BUFFER=8G]"; exit 2; }
-	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qclone && cleanlog -n $@ -- $(ONTTY) build/qclone --mask-study $(if $(IGNORE_NOATIME),--ignore-noatime) $(if $(BUFFER),--buffer $(BUFFER)) --create-mask-stats _logs/mask-study-$$(date -u +%Y%m%d-%H%M%SZ).txt "$(DIR)"
+	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qclone && cleanlog -n $@ -- $(ONTTY) build/qclone --mask-study $(if $(IGNORE_NOATIME),--ignore-noatime) $(if $(BUFFER),--buffer $(BUFFER)) --create-mask-stats logs/mask-study-$$(date -u +%Y%m%d-%H%M%SZ).txt "$(DIR)"
 
 ## touchid-probe [SEAL_ONLY=1]: see qclone 9's key prompt before the key is built (spec 9.1 W1):
 ##   makes a Secure Enclave key in memory, seals 32 random bytes to it, then opens the seal twice
