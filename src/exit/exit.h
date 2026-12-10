@@ -7,7 +7,7 @@
 
 #include "base/base.h"
 
-/* The codes. 5 to 9 and 23 to 129 are unused, so later refusals can be added
+/* The codes. 5 to 9 and 29 to 129 are unused, so later refusals can be added
  * without renumbering. */
 enum {
 	EXIT_OK = 0,         /* done */
@@ -17,7 +17,7 @@ enum {
 	EXIT_INTERNAL = 4,   /* stopped by an internal error (a crash) */
 	EXIT_NOATIME = 10,   /* a ROOT's volume isn't mounted noatime or read-only */
 	EXIT_INSIDE = 11,    /* an output would be inside a folder given */
-	EXIT_EXISTS = 12,    /* --duplog or --create-mask-stats names something that exists */
+	EXIT_EXISTS = 12,    /* --duplog or --create-mask-stats names something that exists, or --make-key finds a key file */
 	EXIT_CREATE = 13,    /* an output can't be created */
 	EXIT_NESTED = 14,    /* one ROOT is inside another */
 	EXIT_NOTDIR = 15,    /* a ROOT (or --survey's folder) isn't a folder, or can't be opened */
@@ -28,6 +28,12 @@ enum {
 	EXIT_DSTFILE = 20,   /* the destination exists and isn't a folder */
 	EXIT_INTO = 21,      /* copying into itself */
 	EXIT_COLLIDE = 22,   /* two sources would be copied to the same place */
+	EXIT_NOKEY = 23,     /* qclone's key is needed and there's no key file (qclone 9.1 W1) */
+	EXIT_CANCELED = 24,  /* Touch ID was canceled or failed: the key wasn't opened */
+	EXIT_NOENCLAVE = 25, /* no Secure Enclave to make or load the key (or not a Mac) */
+	EXIT_NOSESSION = 26, /* Touch ID can't be asked for here (no login session on screen) */
+	EXIT_BADKEY = 27,    /* the key file is damaged or isn't this Mac's, or a recovery code doesn't open it */
+	EXIT_NOTERM = 28,    /* --make-key or --recover-key with no terminal to show or ask on */
 	EXIT_STOPPED = 130,  /* Ctrl-C, SIGTERM or SIGHUP */
 };
 

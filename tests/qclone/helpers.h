@@ -55,6 +55,9 @@ result run_notty_env(const char *dir, char *const env[], char *const args[]);
  * It reads the terminal until the child has exited and every copy of the
  * slave is closed. Skips the test when no pseudo-terminal opens. */
 result run_pty(const char *dir, bool stdout_tty, char *const env[], char *const args[]);
+/* run_pty_answer is run_pty that types answer on the terminal once it has
+ * shown when (stdout a pipe). */
+result run_pty_answer(const char *dir, char *const env[], char *const args[], const char *when, const char *answer);
 
 /* write_tree writes files of pseudo-random bytes under root, names[i] of
  * sizes[i] bytes, with one duplicate of the first (by name order) as

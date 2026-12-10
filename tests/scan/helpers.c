@@ -269,7 +269,7 @@ fixture *make_fixture(bool lock, void (*extra)(const char *root))
 		xattr_set(red, TAG_ATTR, v, n, NULL);
 		free(v);
 	}
-	xattr_set(red, "user.qrux.test.other", "left alone", 10, NULL);
+	xattr_set(red, "user.ai.treeflow.test.other", "left alone", 10, NULL);
 	free(red);
 	/* A sparse file with a hole. */
 	char *sp = J(fx, "sparse.img");

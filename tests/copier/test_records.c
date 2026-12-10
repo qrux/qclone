@@ -89,7 +89,7 @@ TEST(no_records_written_or_copied)
 		qerr err = {0};
 		REQUIRE(xattr_set(jn(src, "a.bin"), TAG_ATTR, red, red_n, &err) == 0, "%s", err.msg);
 	}
-	xattr_set(jn(src, "a.bin"), "user.qrux.test.other", "kept", 4, NULL);
+	xattr_set(jn(src, "a.bin"), "user.ai.treeflow.test.other", "kept", 4, NULL);
 	char *before = attr_snapshot(src);
 	copier_options o = opts(jn(base, "e.txt"));
 	o.chunk = 64 << 10;
@@ -101,7 +101,7 @@ TEST(no_records_written_or_copied)
 	for (size_t i = 0; i < QC_LEN(dps); i++)
 		no_record(jn(dst, dps[i]));
 	size_t n;
-	uint8_t *v = xattr_get(jn(dst, "a.bin"), "user.qrux.test.other", &n, NULL);
+	uint8_t *v = xattr_get(jn(dst, "a.bin"), "user.ai.treeflow.test.other", &n, NULL);
 	CHECK(v != NULL && n == 4 && memcmp(v, "kept", 4) == 0, "the unrelated attribute wasn't copied");
 	if (tag_enabled) {
 		v = xattr_get(jn(dst, "a.bin"), TAG_ATTR, &n, NULL);
@@ -195,15 +195,15 @@ TEST(xattrs_copied)
 	const char *base = t_tmpdir();
 	char *src = jn(base, "s"), *dst = jn(base, "d");
 	MAKE_TREE(src, {"sub/f.txt", 10, 0});
-	xattr_set(jn(src, "sub/f.txt"), "user.qrux.test.file", "on a file", 9, NULL);
-	xattr_set(jn(src, "sub"), "user.qrux.test.dir", "on a directory", 14, NULL);
+	xattr_set(jn(src, "sub/f.txt"), "user.ai.treeflow.test.file", "on a file", 9, NULL);
+	xattr_set(jn(src, "sub"), "user.ai.treeflow.test.dir", "on a directory", 14, NULL);
 	status_snapshot s = {0};
 	RUN(opts(jn(base, "e.txt")), &s, slash(src), dst);
 	REQUIRE(s.errors == 0, "%s", status_str(s.last_error));
 	size_t n;
-	uint8_t *v = xattr_get(jn(dst, "sub/f.txt"), "user.qrux.test.file", &n, NULL);
+	uint8_t *v = xattr_get(jn(dst, "sub/f.txt"), "user.ai.treeflow.test.file", &n, NULL);
 	CHECK(v && n == 9 && memcmp(v, "on a file", 9) == 0, "file attribute missing");
-	v = xattr_get(jn(dst, "sub"), "user.qrux.test.dir", &n, NULL);
+	v = xattr_get(jn(dst, "sub"), "user.ai.treeflow.test.dir", &n, NULL);
 	CHECK(v && n == 14 && memcmp(v, "on a directory", 14) == 0, "directory attribute missing");
 }
 

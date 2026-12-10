@@ -42,6 +42,9 @@ typedef struct {
 	char *text;
 	atomic_bool done;
 	bool strip_cr;
+	/* a terminal's reader can type: once what's been read holds when,
+	 * answer is written back (qclone 9.1: --recover-key's prompt) */
+	const char *when, *answer;
 } reader;
 
 static void *read_thread(void *arg)
@@ -58,6 +61,10 @@ static void *read_thread(void *arg)
 		for (ssize_t i = 0; i < n; i++)
 			if (!r->strip_cr || buf[i] != '\r')
 				sb_addc(&b, buf[i]);
+		if (r->when != NULL && strstr(sb_str(&b), r->when) != NULL) {
+			r->when = NULL;
+			write_all(r->fd, r->answer, strlen(r->answer));
+		}
 	}
 	r->text = sb_take(&b);
 	atomic_store(&r->done, true);
@@ -197,7 +204,21 @@ result run_notty_env(const char *dir, char *const env[], char *const args[])
 
 result run_notty(const char *dir, char *const args[]) { return run_notty_env(dir, NULL, args); }
 
+static result pty_run(const char *dir, bool stdout_tty, char *const env[], char *const args[], const char *when,
+                      const char *answer);
+
 result run_pty(const char *dir, bool stdout_tty, char *const env[], char *const args[])
+{
+	return pty_run(dir, stdout_tty, env, args, NULL, NULL);
+}
+
+result run_pty_answer(const char *dir, char *const env[], char *const args[], const char *when, const char *answer)
+{
+	return pty_run(dir, false, env, args, when, answer);
+}
+
+static result pty_run(const char *dir, bool stdout_tty, char *const env[], char *const args[], const char *when,
+                      const char *answer)
 {
 	/* O_NOCTTY on both ends: the test's own process never takes the
 	 * terminal */
@@ -215,7 +236,7 @@ result run_pty(const char *dir, bool stdout_tty, char *const env[], char *const 
 	fcntl(master, F_SETFD, FD_CLOEXEC);
 	struct winsize ws = {.ws_row = 40, .ws_col = 120}; /* a size, as a real one has */
 	ioctl(master, TIOCSWINSZ, &ws);
-	reader term = {.fd = master, .strip_cr = true};
+	reader term = {.fd = master, .strip_cr = true, .when = when, .answer = answer};
 	spawned *s = spawn(dir, env, args, slave, stdout_tty);
 	close(slave); /* the child's copies are the only ones now */
 	pthread_t rt = thread_start(read_thread, &term);

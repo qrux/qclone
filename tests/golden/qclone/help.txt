@@ -3,6 +3,7 @@ usage: qclone [flags] SRC [SRC...] DST
        qclone --scan [flags] FOLDER [FOLDER...]
        qclone --mask-study [flags] FOLDER [FOLDER...]
        qclone --remove-revfs-xattrs [--apply] [flags] FOLDER [FOLDER...]
+       qclone --make-key | --show-key | --recover-key
 
 Copies each SRC into the directory DST (created if missing):
   qclone /path/to/source  DST    copies the directory: DST/source/...
@@ -128,6 +129,20 @@ Removing old hash records (the one mode that changes the folders it's given):
                        a volume mounted read-only is refused
       --apply          with --remove-revfs-xattrs: remove, not just count
 
+The treeflow.ai file key (32 bytes, for keyed hash records shared by treeflow.ai
+tools), in ~/.config/treeflow.ai/file-key.json (or $TREEFLOW_FILE_KEY), sealed
+to this Mac's Secure Enclave: Touch ID opens it, once per run that needs it.
+The key itself is never written or shown.
+      --make-key       make the key, seal it, and show ten recovery codes,
+                       once; no Touch ID. Needs a terminal. Never replaces a
+                       key file, and doesn't make its folder
+      --show-key       what the key file holds and what opens it; no Touch
+                       ID, and the key isn't opened
+      --recover-key    asks for one recovery code, opens the key with it (no
+                       Touch ID), seals it to this Mac's Secure Enclave again
+                       and uses the code up. The key stays the same, so its
+                       records stay good. Needs a terminal
+
 Errors never go to the terminal; they go to the error file, which is only
 created if there is an error. Everything else qclone prints goes to the
 terminal (/dev/tty) and never to standard output, except this help and
@@ -148,7 +163,7 @@ Exit status:
   11   refused: an output (--duplog, --create-mask-stats, --errors, or the
        default error file here) would be inside a folder given
   12   refused: --duplog or --create-mask-stats names a file that already
-       exists
+       exists, or --make-key finds a key file
   13   refused: an output can't be created
   14   refused: one folder given is inside another
   15   refused: a folder given isn't a folder, or can't be opened
@@ -161,6 +176,14 @@ Exit status:
   21   refused: copying into itself (the destination inside a source, a
        source inside the destination, or a source onto itself)
   22   refused: two sources would be copied to the same place
+  23   refused: qclone's key is needed and there's no key file (--make-key)
+  24   refused: Touch ID was canceled, so qclone's key wasn't opened
+  25   refused: no Secure Enclave can make or load qclone's key (or not a Mac)
+  26   refused: Touch ID can't be asked for here (no login session on screen)
+  27   refused: the key file is damaged or isn't sealed to this Mac, or a
+       recovery code doesn't open it
+  28   refused: --make-key or --recover-key with no terminal (the codes are
+       shown, or asked for, only there)
   130  stopped (Ctrl-C, SIGTERM or SIGHUP); --scan and --mask-study write
        what they had, marked partial
 A refusal changes nothing and creates nothing. Its reason goes to the

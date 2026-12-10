@@ -39,11 +39,14 @@ QAC     := $(ROOT)/vendor/qachunk
 MACHINE := $(shell $(CC) -dumpmachine 2>/dev/null)
 CFLAGS_QC = $(OPT) -g -std=gnu17 -Wall -Wextra -Wshadow -Wno-unused-parameter -Wno-missing-field-initializers \
             $(WERROR) -D_DARWIN_C_SOURCE -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 \
-            -iquote$(ROOT)/src -I$(B)/qachunk/include \
+            -iquote$(ROOT)/src -I$(B)/qachunk/include -I$(ROOT)/vendor/scrypt \
             -DQCLONE_VERSION='"$(or $(BUILD_VERSION),dev)"' \
             -ffile-prefix-map=$(ROOT)/=qclone/
 ifneq (,$(findstring darwin,$(MACHINE)))
-LDLIBS_QC = -framework CoreFoundation -framework IOKit -lpthread
+# Foundation, Security and LocalAuthentication: qclone's key (src/key/se_darwin.m, qclone 9.1 W1)
+LDLIBS_QC = -framework CoreFoundation -framework IOKit -framework Foundation -framework Security \
+            -framework LocalAuthentication -lpthread
+OBJC_SRC  = $(shell cd $(ROOT) && find src -name '*.m' | sort)
 else
 LDLIBS_QC = -lpthread -lm
 endif
@@ -52,7 +55,9 @@ endif
 SAN_test = -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined
 SAN_race = -fsanitize=thread
 
-LIB_SRC  := $(shell cd $(ROOT) && find src -name '*.c' ! -path 'src/cmd/*' | sort)
+# vendor/scrypt: Tarsnap's reference scrypt, for the key's recovery codes (qclone 9.1 W1)
+LIB_SRC  := $(shell cd $(ROOT) && find src -name '*.c' ! -path 'src/cmd/*' | sort) $(OBJC_SRC) \
+            vendor/scrypt/crypto_scrypt-ref.c
 CMD_SRC  := $(shell cd $(ROOT) && find src/cmd/qclone -name '*.c' 2>/dev/null | sort)
 DEMO_SRC := $(shell cd $(ROOT) && find src/cmd/mkdemo -name '*.c' 2>/dev/null | sort)
 HDRS     := $(shell cd $(ROOT) && find src -name '*.h')
@@ -62,17 +67,21 @@ TEST_HDRS := $(shell cd $(ROOT) && find tests -name '*.h')
 TEST_DIRS := $(shell cd $(ROOT) && find tests -mindepth 1 -maxdepth 1 -type d ! -name vectors ! -name golden | sed 's|tests/||' | sort)
 
 # $(call objs,variant,sources): the object files for a variant (rel, test, race).
-objs = $(patsubst %.c,$(B)/$(1)/obj/%.o,$(2))
+objs = $(patsubst %,$(B)/$(1)/obj/%.o,$(basename $(2)))
 
 define VARIANT
 $(B)/$(1)/obj/%.o: $(ROOT)/%.c $(addprefix $(ROOT)/,$(HDRS) $(TEST_HDRS)) $(B)/qachunk/libqachunk.a
 	@mkdir -p $$(dir $$@) && $$(CC) $$(CFLAGS_QC) $(2) -iquote$(ROOT)/tests -DQCLONE_REPO='"$(ROOT)"' -c -o $$@ $$<
+$(B)/$(1)/obj/%.o: $(ROOT)/%.m $(addprefix $(ROOT)/,$(HDRS))
+	@mkdir -p $$(dir $$@) && $$(CC) $$(CFLAGS_QC) $(2) -fobjc-arc -c -o $$@ $$<
 $(B)/$(1)/libqclone.a: $(call objs,$(1),$(LIB_SRC))
 	@rm -f $$@ && $$(AR) rcs $$@ $$^
 endef
 $(eval $(call VARIANT,rel,))
-$(eval $(call VARIANT,test,$(SAN_test)))
-$(eval $(call VARIANT,race,$(SAN_race)))
+# The test builds carry the key's test hook (key_test_use: an in-memory key, no Touch ID; Q,
+# qclone 9.1 question 7); the release build (rel) never does.
+$(eval $(call VARIANT,test,$(SAN_test) -DQCLONE_KEY_TEST_HOOK))
+$(eval $(call VARIANT,race,$(SAN_race) -DQCLONE_KEY_TEST_HOOK))
 
 $(B)/qachunk/libqachunk.a: $(shell find $(QAC)/src $(QAC)/include $(QAC)/vendor -type f 2>/dev/null)
 	@$(MAKE) --no-print-directory -C $(QAC) lib O=$(B)/qachunk
@@ -90,6 +99,14 @@ $(B)/mkdemo: $(call objs,rel,$(DEMO_SRC)) $(B)/rel/libqclone.a $(B)/qachunk/libq
 	@$(CC) -o $@ $^ $(LDLIBS_QC)
 
 $(B)/ceilings: $(call objs,rel,bench/ceilings.c) $(B)/rel/libqclone.a $(B)/qachunk/libqachunk.a
+	@$(CC) -o $@ $^ $(LDLIBS_QC)
+
+# BLAKE3 against SHA-256 (bench/hashbench.c; not part of qclone)
+$(B)/hashbench: $(call objs,rel,bench/hashbench.c) $(B)/qachunk/libqachunk.a
+	@$(CC) -o $@ $^ $(LDLIBS_QC)
+
+# Q's Touch ID check of the key (probe/keyopen; not part of qclone)
+$(B)/keyopen: $(call objs,rel,probe/keyopen/keyopen.c) $(B)/rel/libqclone.a $(B)/qachunk/libqachunk.a
 	@$(CC) -o $@ $^ $(LDLIBS_QC)
 
 # One test binary per tests/<module>/ folder, in each sanitized variant.
@@ -116,7 +133,8 @@ RUN_TESTS = fail=0; for t in $(filter %/copier,$(1)); do QCLONE_BIN=$(B)/qclone 
 
 .DEFAULT_GOAL := help
 .PHONY: help build test _test binary race demo demo-fixed demo-rescue demo-spinning install release brew-check \
-        survey scan mask-study linux-check qachunk-sync qachunk-check ceilings
+        survey scan mask-study linux-check qachunk-sync qachunk-check ceilings touchid-probe \
+        make-key show-key recover-key key-open-check hash-bench
 
 help:
 	@grep -E '^## ' $(firstword $(MAKEFILE_LIST)) | sed 's/^## /  /'
@@ -223,6 +241,45 @@ scan:
 mask-study:
 	@test -n "$(DIR)" || { echo "usage: make mask-study DIR=/path/to/folder [IGNORE_NOATIME=1] [BUFFER=8G]"; exit 2; }
 	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qclone && cleanlog -n $@ -- $(ONTTY) build/qclone --mask-study $(if $(IGNORE_NOATIME),--ignore-noatime) $(if $(BUFFER),--buffer $(BUFFER)) --create-mask-stats _logs/mask-study-$$(date -u +%Y%m%d-%H%M%SZ).txt "$(DIR)"
+
+## touchid-probe [SEAL_ONLY=1]: see qclone 9's key prompt before the key is built (spec 9.1 W1):
+##   makes a Secure Enclave key in memory, seals 32 random bytes to it, then opens the seal twice
+##   with one context. The first open shows macOS's Touch ID sheet; the second shouldn't. Writes
+##   nothing, prints no secret and no path. SEAL_ONLY=1 stops before the prompt. macOS only.
+touchid-probe:
+	@cd $(ROOT) && mkdir -p build && $(CC) -O2 -Wall -Wextra -Werror -fobjc-arc -o build/touchid-probe probe/touchid/touchid.m -framework Foundation -framework Security -framework LocalAuthentication && $(LOGGED) build/touchid-probe $(if $(SEAL_ONLY),--seal-only)
+
+## make-key: make the treeflow.ai file key (qclone 9.1 W1) in ~/.config/treeflow.ai/file-key.json, sealed to this Mac's
+##   Secure Enclave (no Touch ID), and show its ten recovery codes once, on the terminal. The codes
+##   never reach the log: qclone writes them to /dev/tty, which the log tool doesn't see. Refuses if
+##   the key file exists.
+make-key:
+	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qclone && $(LOGGED) build/qclone --make-key
+
+## show-key: what ~/.config/treeflow.ai/file-key.json holds and what opens it; no Touch ID, the key isn't
+##   opened. The lines (no secrets; the home folder shown as ~) reach the log through script(1).
+show-key:
+	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qclone && $(LOGGED) $(ONTTY) build/qclone --show-key
+
+## recover-key: asks for one recovery code (not shown, not logged), opens qclone's key with it,
+##   seals it to this Mac's Secure Enclave again and uses the code up. No Touch ID.
+recover-key:
+	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/qclone && $(LOGGED) build/qclone --recover-key
+
+## key-open-check: the step the tests can't take (Touch ID, twice): in a temporary folder of its own
+##   (never ~/.config/treeflow.ai), makes a key with qclone's code, opens it with Touch ID, checks recovery
+##   code 1 opens to the same key, recovers with code 2, and opens the new seal with Touch ID.
+##   Prints outcomes only; removes its folder at the end. macOS only.
+key-open-check:
+	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/keyopen && $(LOGGED) build/keyopen
+
+## hash-bench: BLAKE3 against SHA-256 on this Mac, for the shared file-hash record (Q, December
+##   10th, 2026). Timed, about 1 minute. From memory, files of 4 KiB to 1 GiB: BLAKE3's official C
+##   library (NEON) and CommonCrypto's SHA-256, one thread, and 8 files at once on 8 threads; then
+##   a 1 GiB file through the page cache, and shasum, sha256sum, openssl and b3sum (if installed)
+##   on it. Scratch files only, in a folder of its own under /private/tmp, removed after. CSV.
+hash-bench:
+	@cd $(ROOT) && $(MAKE) --no-print-directory $(B)/hashbench && $(LOGGED) bench/hashbench.sh
 
 ## tuner-diag: copy the demo tree through the simulated drive in hash order, dfs order, and
 ##   rclone's way, then through the simulated bridged drive with v4's 256K reads and with one

@@ -22,7 +22,7 @@ static char *ours(const strvec *names, const char *prefix)
 static bool not_small(const char *name, void *ctx)
 {
 	(void)ctx;
-	return strcmp(name, "user.qrux.test.small") != 0;
+	return strcmp(name, "user.ai.treeflow.test.small") != 0;
 }
 
 TEST(set_get_list_remove_copy)
@@ -36,31 +36,31 @@ TEST(set_get_list_remove_copy)
 	for (size_t i = 0; i < bign; i++)
 		big[i] = (char)('0' + i % 10);
 	qerr err;
-	REQUIRE(xattr_set(a, "user.qrux.test.big", big, bign, &err) == 0, "%s", err.msg);
-	REQUIRE(xattr_set(a, "user.qrux.test.small", "hi", 2, &err) == 0, "%s", err.msg);
+	REQUIRE(xattr_set(a, "user.ai.treeflow.test.big", big, bign, &err) == 0, "%s", err.msg);
+	REQUIRE(xattr_set(a, "user.ai.treeflow.test.small", "hi", 2, &err) == 0, "%s", err.msg);
 	size_t n = 0;
-	uint8_t *v = xattr_get(a, "user.qrux.test.big", &n, &err);
+	uint8_t *v = xattr_get(a, "user.ai.treeflow.test.big", &n, &err);
 	REQUIRE(v != NULL && n == bign && memcmp(v, big, n) == 0, "big: %zu bytes, %s", n, v ? "" : err.msg);
 	free(v);
-	v = xattr_get(a, "user.qrux.test.none", &n, &err);
+	v = xattr_get(a, "user.ai.treeflow.test.none", &n, &err);
 	REQUIRE(v == NULL && xattr_is_missing(&err), "missing: %s", v ? "found" : err.msg);
 	strvec names = {0};
 	REQUIRE(xattr_list(a, &names, &err) == 0, "%s", err.msg);
-	char *got = ours(&names, "user.qrux.test.");
-	CHECK_STR(got, "user.qrux.test.big,user.qrux.test.small");
+	char *got = ours(&names, "user.ai.treeflow.test.");
+	CHECK_STR(got, "user.ai.treeflow.test.big,user.ai.treeflow.test.small");
 	free(got);
 	strvec_free(&names);
 	REQUIRE(xattr_copy(a, b, not_small, NULL, &err) == 0, "%s", err.msg);
-	v = xattr_get(b, "user.qrux.test.big", &n, &err);
+	v = xattr_get(b, "user.ai.treeflow.test.big", &n, &err);
 	CHECK(v != NULL && n == bign && memcmp(v, big, n) == 0, "big not copied");
 	free(v);
-	v = xattr_get(b, "user.qrux.test.small", &n, &err);
+	v = xattr_get(b, "user.ai.treeflow.test.small", &n, &err);
 	CHECK(v == NULL && xattr_is_missing(&err), "small copied though left out");
 	free(v);
-	REQUIRE(xattr_remove(a, "user.qrux.test.small", &err) == 0, "%s", err.msg);
-	REQUIRE(xattr_remove(a, "user.qrux.test.small", &err) == 0, "removing twice: %s", err.msg);
+	REQUIRE(xattr_remove(a, "user.ai.treeflow.test.small", &err) == 0, "%s", err.msg);
+	REQUIRE(xattr_remove(a, "user.ai.treeflow.test.small", &err) == 0, "removing twice: %s", err.msg);
 	/* Directories carry them too. */
-	REQUIRE(xattr_set(dir, "user.qrux.test.dir", "d", 1, &err) == 0, "%s", err.msg);
+	REQUIRE(xattr_set(dir, "user.ai.treeflow.test.dir", "d", 1, &err) == 0, "%s", err.msg);
 	free(big);
 	free(a);
 	free(b);

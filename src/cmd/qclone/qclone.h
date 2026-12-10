@@ -17,7 +17,7 @@ enum {
 	F_ERRORS, F_CACHED, F_RESCUE, F_PLAIN, F_NO_COLOR, F_SIMULATE, F_VERIFY, F_SURVEY, F_LAYOUT,
 	F_BUFFER, F_SCRATCH, F_MEDIUM_SRC, F_MEDIUM_DST, F_NO_ERC, F_SCAN, F_DUPLOG, F_FILES_ONLY,
 	F_CROSS_MOUNTS, F_IGNORE_NOATIME, F_WORKERS, F_MASK_STUDY, F_MASK_STATS, F_MASK_STATS_OLD,
-	F_REMOVE, F_APPLY, F_VERSION, F_HELP, F_H,
+	F_REMOVE, F_APPLY, F_MAKE_KEY, F_SHOW_KEY, F_RECOVER_KEY, F_VERSION, F_HELP, F_H,
 	F_COUNT
 };
 
@@ -38,6 +38,7 @@ typedef struct {
 	const char *duplog, *mask_stats;
 	bool files_only, cross_mounts;
 	bool ignore_noatime, apply;
+	bool make_key, show_key, recover_key; /* qclone 9.1 W1 */
 } flags;
 
 /* The C stand-in for Go's flag package (goflag.c): one flag's definition. */
@@ -156,5 +157,10 @@ int run_scan(int term, const char *mode, const flags *f, const reading *rd, char
              char *const *args, size_t nargs, int64_t started_wall, int64_t started_mono);
 int run_remove(int term, const flags *f, char *const *pos, size_t npos, char *const *args, size_t nargs,
                int64_t started_wall, int64_t started_mono);
+/* --make-key, --show-key and --recover-key (keycmd.c; qclone 9.1 W1): no
+ * arguments. */
+int run_make_key(int term, size_t npos);
+int run_show_key(int term, size_t npos);
+int run_recover_key(int term, size_t npos);
 
 #endif

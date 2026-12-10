@@ -13,25 +13,25 @@ TEST(lists_names_not_following_links)
 	char *f = path_join(dir, "f"), *link = path_join(dir, "link");
 	t_write_file(f, "x", 1);
 	qerr err;
-	if (xattr_set(f, "user.qrux.test.b", "1", 1, &err) != 0)
+	if (xattr_set(f, "user.ai.treeflow.test.b", "1", 1, &err) != 0)
 		SKIP("no extended attributes here: %s", err.msg);
-	xattr_set(f, "user.qrux.test.a", "2", 1, NULL);
+	xattr_set(f, "user.ai.treeflow.test.a", "2", 1, NULL);
 	strvec names = {0};
 	REQUIRE(xattrnames_list(f, &names, &err) == 0, "%s", err.msg);
 	sbuf ours = {0};
 	for (size_t i = 0; i < names.n; i++) {
-		if (str_has_prefix(names.v[i], "user.qrux.test.")) {
+		if (str_has_prefix(names.v[i], "user.ai.treeflow.test.")) {
 			if (ours.n)
 				sb_addc(&ours, ',');
 			sb_add(&ours, names.v[i]);
 		}
 	}
-	CHECK_STR(sb_str(&ours), "user.qrux.test.a,user.qrux.test.b");
+	CHECK_STR(sb_str(&ours), "user.ai.treeflow.test.a,user.ai.treeflow.test.b");
 	sb_free(&ours);
 	REQUIRE(symlink(f, link) == 0, "%s", strerror(errno));
 	REQUIRE(xattrnames_list(link, &names, &err) == 0, "%s", err.msg);
 	for (size_t i = 0; i < names.n; i++)
-		REQUIRE(!str_has_prefix(names.v[i], "user.qrux.test."), "a symlink's names include its target's %s",
+		REQUIRE(!str_has_prefix(names.v[i], "user.ai.treeflow.test."), "a symlink's names include its target's %s",
 		        names.v[i]);
 	strvec_free(&names);
 	free(f);

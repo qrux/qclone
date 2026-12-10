@@ -154,14 +154,14 @@ TEST(sweep_reads_in_disk_order)
 	char *src = jn(base, "s"), *dst = jn(base, "d");
 	spec files[SPIN_FILES];
 	size_t nf = spinning_tree(src, files);
-	xattr_set(jn(src, "d1/f05.bin"), "user.qrux.test.walk", "read in the walk", 16, NULL);
+	xattr_set(jn(src, "d1/f05.bin"), "user.ai.treeflow.test.walk", "read in the walk", 16, NULL);
 	tag_add(jn(src, "d2/f10.bin"), NULL); /* its own yellow, which the copy keeps */
 	sim_hdd *d = sim_hdd_new(spinning());
 	copier_options o = opts(jn(base, "e.txt"));
 	o.sim = sim_hdd_drive(d);
 	copier *e = RUN_SPINNING(o, NULL, NULL, slash(src), dst);
 	size_t vn;
-	uint8_t *v = xattr_get(jn(dst, "d1/f05.bin"), "user.qrux.test.walk", &vn, NULL);
+	uint8_t *v = xattr_get(jn(dst, "d1/f05.bin"), "user.ai.treeflow.test.walk", &vn, NULL);
 	CHECK(v && vn == 16 && memcmp(v, "read in the walk", 16) == 0, "attribute missing");
 	if (tag_enabled)
 		CHECK(yellow(jn(dst, "d2/f10.bin")) && !yellow(jn(dst, "d1/f05.bin")),

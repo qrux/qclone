@@ -135,6 +135,9 @@ static void define(flags *f, goflag defs[F_COUNT])
 	DEF(F_MASK_STATS_OLD, "create-fastcdc-mask-stats", GOFLAG_STRING, mask_stats);
 	DEF(F_REMOVE, "remove-revfs-xattrs", GOFLAG_BOOL, remove);
 	DEF(F_APPLY, "apply", GOFLAG_BOOL, apply);
+	DEF(F_MAKE_KEY, "make-key", GOFLAG_BOOL, make_key);
+	DEF(F_SHOW_KEY, "show-key", GOFLAG_BOOL, show_key);
+	DEF(F_RECOVER_KEY, "recover-key", GOFLAG_BOOL, recover_key);
 	DEF(F_VERSION, "version", GOFLAG_BOOL, version);
 	DEF(F_HELP, "help", GOFLAG_BOOL, help);
 	DEF(F_H, "h", GOFLAG_BOOL, help);
@@ -156,6 +159,10 @@ static const int survey_flags[] = {F_SURVEY, F_LAYOUT, F_PLAIN, F_NO_COLOR, -1};
 static const int scan_flags[] = {F_SCAN, F_DUPLOG, F_FILES_ONLY, READ_FLAGS, -1};
 static const int study_flags[] = {F_MASK_STUDY, F_MASK_STATS, F_MASK_STATS_OLD, READ_FLAGS, -1};
 static const int remove_flags[] = {F_REMOVE, F_APPLY, F_CROSS_MOUNTS, F_ERRORS, F_PLAIN, F_NO_COLOR, -1};
+/* qclone 9.1 W1: the key's commands take nothing else */
+static const int make_key_flags[] = {F_MAKE_KEY, -1};
+static const int show_key_flags[] = {F_SHOW_KEY, -1};
+static const int recover_key_flags[] = {F_RECOVER_KEY, -1};
 
 static const struct {
 	const char *mode;
@@ -166,6 +173,9 @@ static const struct {
     {"scan", scan_flags},
     {"mask-study", study_flags},
     {"remove-revfs-xattrs", remove_flags},
+    {"make-key", make_key_flags},
+    {"show-key", show_key_flags},
+    {"recover-key", recover_key_flags},
 };
 
 /* owner is the mode a flag belongs to, for the refusal's wording, when it
@@ -273,8 +283,10 @@ static exit_refusal *flags_mode(const flags *f, const char **out)
 	static const struct {
 		const char *name;
 		int flag;
-	} all[] = {{"survey", F_SURVEY}, {"scan", F_SCAN}, {"mask-study", F_MASK_STUDY}, {"remove-revfs-xattrs", F_REMOVE}};
-	const char *modes[4];
+	} all[] = {{"survey", F_SURVEY},           {"scan", F_SCAN},         {"mask-study", F_MASK_STUDY},
+	           {"remove-revfs-xattrs", F_REMOVE}, {"make-key", F_MAKE_KEY}, {"show-key", F_SHOW_KEY},
+	           {"recover-key", F_RECOVER_KEY}};
+	const char *modes[QC_LEN(all)];
 	size_t nm = 0;
 	for (size_t i = 0; i < QC_LEN(all); i++)
 		if (f->set[all[i].flag])
@@ -427,6 +439,12 @@ static int run(char *const *args, size_t nargs)
 		code = run_scan(t, mode, &f, &rd, pos.v, pos.n, args, nargs, started_wall, started_mono);
 	} else if (strcmp(mode, "remove-revfs-xattrs") == 0) {
 		code = run_remove(t, &f, pos.v, pos.n, args, nargs, started_wall, started_mono);
+	} else if (strcmp(mode, "make-key") == 0) {
+		code = run_make_key(t, pos.n);
+	} else if (strcmp(mode, "show-key") == 0) {
+		code = run_show_key(t, pos.n);
+	} else if (strcmp(mode, "recover-key") == 0) {
+		code = run_recover_key(t, pos.n);
 	} else {
 		code = run_copy(t, &f, &rd, pos.v, pos.n, args, nargs, started_wall);
 	}

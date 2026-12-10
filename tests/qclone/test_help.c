@@ -30,7 +30,7 @@ static const char exit_section[] =
     "  11   refused: an output (--duplog, --create-mask-stats, --errors, or the\n"
     "       default error file here) would be inside a folder given\n"
     "  12   refused: --duplog or --create-mask-stats names a file that already\n"
-    "       exists\n"
+    "       exists, or --make-key finds a key file\n"
     "  13   refused: an output can't be created\n"
     "  14   refused: one folder given is inside another\n"
     "  15   refused: a folder given isn't a folder, or can't be opened\n"
@@ -43,6 +43,14 @@ static const char exit_section[] =
     "  21   refused: copying into itself (the destination inside a source, a\n"
     "       source inside the destination, or a source onto itself)\n"
     "  22   refused: two sources would be copied to the same place\n"
+    "  23   refused: qclone's key is needed and there's no key file (--make-key)\n"
+    "  24   refused: Touch ID was canceled, so qclone's key wasn't opened\n"
+    "  25   refused: no Secure Enclave can make or load qclone's key (or not a Mac)\n"
+    "  26   refused: Touch ID can't be asked for here (no login session on screen)\n"
+    "  27   refused: the key file is damaged or isn't sealed to this Mac, or a\n"
+    "       recovery code doesn't open it\n"
+    "  28   refused: --make-key or --recover-key with no terminal (the codes are\n"
+    "       shown, or asked for, only there)\n"
     "  130  stopped (Ctrl-C, SIGTERM or SIGHUP); --scan and --mask-study write\n"
     "       what they had, marked partial\n"
     "A refusal changes nothing and creates nothing. Its reason goes to the\n"
@@ -54,6 +62,7 @@ static const char *const usage_lines[] = {
     "       qclone --scan [flags] FOLDER [FOLDER...]",
     "       qclone --mask-study [flags] FOLDER [FOLDER...]",
     "       qclone --remove-revfs-xattrs [--apply] [flags] FOLDER [FOLDER...]",
+    "       qclone --make-key | --show-key | --recover-key",
 };
 
 /* golden is tests/golden/qclone/help.txt with the machine's number of
