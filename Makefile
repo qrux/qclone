@@ -210,9 +210,11 @@ demo-fixed:
 demo-rescue:
 	@cd $(ROOT) && $(LOGGED) sh -c '$(MAKE) --no-print-directory $(B)/qclone $(B)/mkdemo && build/mkdemo $(DEMO)/src && rm -rf $(DEMO)/dst-rescue && { build/qclone --simulate failing --errors $(DEMO)/errors-1.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; } && { build/qclone --simulate failing --rescue --errors $(DEMO)/errors-2.txt $(DEMO)/src/ $(DEMO)/dst-rescue || test $$? -eq 1; }'
 
-## install: build, then copy qclone to ~/bin
+## install: refuses. Homebrew's is the only installed qclone (Q, December 16th, 2026):
+##   make release VERSION=x.y.z, then brew upgrade qclone. A second copy in ~/bin went
+##   stale beside it and the stale one ran.
 install:
-	@cd $(ROOT) && $(LOGGED) sh -c '$(MAKE) --no-print-directory $(B)/qclone && install -m 755 build/qclone ~/bin/ && echo "installed ~/bin/qclone"'
+	@echo "qclone is installed only through Homebrew: make release VERSION=x.y.z, then brew upgrade qclone" >&2; exit 2
 
 ## survey VOL=folder [LAYOUT=finder|unix]: how the files under a folder sit on their disk
 ##   (spec v6.2 5.2, a measurement): extents per file, the gaps between extents in disk

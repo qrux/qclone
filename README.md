@@ -478,7 +478,7 @@ make qachunk-check # vendor/qachunk is qachunk's main, unchanged
 make tuner-diag  # the tuners' decisions on the demo tree, through simulated drives
 make demo-fixed  # the same copy the way rclone does it: 4 files at once, one 1M read each
 make demo-rescue # a failing drive: a plain pass, then a --rescue pass
-make install     # copy qclone to ~/bin
+make install     # refuses: qclone is installed only through Homebrew (release, then brew upgrade)
 make release VERSION=x.y.z   # tag, and publish the formula to the Homebrew tap
 make brew-check  # install from the tap exactly as a user would
 ```
