@@ -17,6 +17,14 @@
 # System-wide, to catch what a process can leak in the kernel's name:
 #   sys_files        open files on the whole system (kern.num_files)
 #   vnodes           vnodes in use (kern.num_vnodes)
+#   sysv             System V IPC objects: message queues, shared memory,
+#                    semaphore sets (ipcs; qclone uses none, so it should stay put)
+#   uprocs           this user's processes (against kern.maxprocperuid)
+# The limits these run into are printed once at the start.
+#
+# Not counted because qclone has none to leak: POSIX semaphores and shared
+# memory (no sem_open or shm_open in src/); IOKit objects are Mach port rights,
+# so they're in ports.
 #
 # Counts only: no paths or file names are printed (lsof's names are never
 # asked for), so the log stays clean. A leak shows as a count that climbs and
@@ -26,18 +34,25 @@ set -uo pipefail
 interval="${1:-10}"
 say() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*"; }
 
+lim() { sysctl -n "$1" 2>/dev/null || echo '?'; }
+say "limits: files per process $(lim kern.maxfilesperproc), files $(lim kern.maxfiles)," \
+	"vnodes $(lim kern.maxvnodes), processes per user $(lim kern.maxprocperuid)," \
+	"SysV shm segments $(lim kern.sysv.shmmni), semaphore sets $(lim kern.sysv.semmni)," \
+	"POSIX semaphores $(lim kern.posix.sem.max); launchd's open files $(launchctl limit maxfiles 2>/dev/null | awk '{print $2 "/" $3}')"
 say "waiting for qclone to start"
 until pgrep -x qclone >/dev/null; do sleep 2; done
 
 hdr() {
-	printf '%-8s %-6s %-9s %7s %7s %5s %4s %4s %4s %3s %4s %3s %4s %6s %4s %4s %9s %9s %6s %5s %9s %8s\n' \
-		time pid elapsed rss_MB foot_MB fds reg dir pipe kq sock oth thr ports kids zomb csw flt pgin cpu sys_files vnodes
+	printf '%-8s %-6s %-9s %7s %7s %5s %4s %4s %4s %3s %4s %3s %4s %6s %4s %4s %9s %9s %6s %5s %9s %8s %4s %6s\n' \
+		time pid elapsed rss_MB foot_MB fds reg dir pipe kq sock oth thr ports kids zomb csw flt pgin cpu sys_files vnodes sysv uprocs
 }
 hdr
 n=0
 while pids=$(pgrep -x qclone); [ -n "$pids" ]; do
 	files=$(sysctl -n kern.num_files 2>/dev/null)
 	vnodes=$(sysctl -n kern.num_vnodes 2>/dev/null)
+	sysv=$(ipcs -a 2>/dev/null | awk '/^[mqs] /' | wc -l | tr -d ' ')
+	uprocs=$(ps -U "$(id -u)" -o pid= 2>/dev/null | wc -l | tr -d ' ')
 	for p in $pids; do
 		et=$(ps -o etime= -p "$p" 2>/dev/null | tr -d ' ')
 		[ -n "$et" ] || continue
@@ -59,10 +74,11 @@ while pids=$(pgrep -x qclone); [ -n "$pids" ]; do
 		cpu=$(ps -o %cpu= -p "$p" 2>/dev/null | tr -d ' ')
 		kids=$(pgrep -P "$p" 2>/dev/null | wc -l | tr -d ' ')
 		zomb=$(ps -A -o ppid=,stat= 2>/dev/null | awk -v p="$p" '$1 == p && $2 ~ /^Z/' | wc -l | tr -d ' ')
-		printf '%-8s %-6s %-9s %7d %7s %5d %4d %4d %4d %3d %4d %3d %4d %6s %4d %4d %9s %9s %6s %5s %9s %8s\n' \
+		printf '%-8s %-6s %-9s %7d %7s %5d %4d %4d %4d %3d %4d %3d %4d %6s %4d %4d %9s %9s %6s %5s %9s %8s %4s %6s\n' \
 			"$(date -u +%H:%M:%S)" "$p" "$et" $((rss / 1024)) "${foot:-?}" \
 			"$fds" "$reg" "$dir" "$pipe" "$kq" "$sock" $((fds - reg - dir - pipe - kq - sock)) "$thr" \
-			"${ports:-?}" "$kids" "$zomb" "${csw:-?}" "${flt:-?}" "${pgin:-?}" "${cpu:-?}" "${files:-?}" "${vnodes:-?}"
+			"${ports:-?}" "$kids" "$zomb" "${csw:-?}" "${flt:-?}" "${pgin:-?}" "${cpu:-?}" "${files:-?}" "${vnodes:-?}" \
+			"${sysv:-?}" "${uprocs:-?}"
 	done
 	n=$((n + 1))
 	[ $((n % 30)) -eq 0 ] && hdr
