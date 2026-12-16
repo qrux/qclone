@@ -846,3 +846,38 @@ TEST(file_list_fastest_first)
 	ui_history_free(h);
 	status_snapshot_free(&s);
 }
+
+/* A destination SSD the OS doesn't send TRIM to is flagged on its line (it
+ * slows to a crawl once its spare blocks run out); one with TRIM, one whose
+ * TRIM isn't known, and the source are not. */
+TEST(dest_without_trim_is_flagged)
+{
+	struct {
+		bool known, trim;
+		const char *role;
+		bool want;
+	} cases[] = {
+	    {true, false, "dest", true}, {true, true, "dest", false}, {false, false, "dest", false}, {true, false, "source", false},
+	};
+	for (size_t c = 0; c < QC_LEN(cases); c++) {
+		status_snapshot s = fake_snapshot(mono_ns());
+		for (size_t i = 0; i < s.devices.n; i++) {
+			status_device_view *d = &s.devices.v[i];
+			if (strcmp(d->role, "dest") == 0)
+				snprintf(d->role, sizeof d->role, "%s", cases[c].role);
+			d->info.trim_known = cases[c].known;
+			d->info.trim = cases[c].trim;
+		}
+		ui_history *h = ui_history_new(s.start);
+		ui_frame f = mkframe(160, 60, true, NULL, 0, NULL);
+		strvec ls = ui_render(&f, &s, h);
+		bool found = false;
+		for (size_t i = 0; i < ls.n; i++)
+			found = found || contains(ls.v[i], "no TRIM");
+		CHECK(found == cases[c].want, "case %zu (%s, known %d, trim %d): flagged %d, want %d", c, cases[c].role,
+		      cases[c].known, cases[c].trim, found, cases[c].want);
+		strvec_free(&ls);
+		ui_history_free(h);
+		status_snapshot_free(&s);
+	}
+}

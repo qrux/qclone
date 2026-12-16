@@ -110,6 +110,17 @@ static io_object_t find_driver(const char *bsd, devstat_info *info, int64_t page
 					CFStringGetCString((CFStringRef)name, info->name, n, kCFStringEncodingUTF8);
 				if (name)
 					CFRelease(name);
+				/* macOS publishes Unmap on the whole disk's media when it
+				 * sends the disk TRIM; a non-Apple SSD without trimforce
+				 * has none */
+				info->trim_known = true;
+				CFTypeRef sf = prop(e, "IOStorageFeatures");
+				if (sf && CFGetTypeID(sf) == CFDictionaryGetTypeID()) {
+					CFTypeRef u = CFDictionaryGetValue((CFDictionaryRef)sf, CFSTR("Unmap"));
+					info->trim = u && CFGetTypeID(u) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)u);
+				}
+				if (sf)
+					CFRelease(sf);
 			}
 			if (w)
 				CFRelease(w);

@@ -823,6 +823,12 @@ static void disk_name(ui_line *l, const status_device_view *d)
 	}
 	ui_line_add(l, ST_PLAIN, sb_str(&b));
 	sb_free(&b);
+	/* An SSD written to without TRIM slows to a crawl once its spare
+	 * blocks run out; macOS sends it to non-Apple SSDs only after
+	 * `sudo trimforce enable` and a restart. */
+	if (strcmp(d->role, "source") != 0 && strcmp(d->info.medium, "Solid State") == 0 && d->info.trim_known &&
+	    !d->info.trim)
+		ui_line_add(l, ST_BYELLOW, ", no TRIM (sudo trimforce enable)");
 }
 
 static void disk_stats(ui_line *m, const status_device_view *d, const status_v8 *v8)

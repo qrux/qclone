@@ -28,6 +28,13 @@ typedef struct {
 	char interconnect[DEVSTAT_STR]; /* USB, PCI-Express, SATA, Apple Fabric, ... */
 	char medium[DEVSTAT_STR];       /* Solid State, Rotational */
 	int64_t max_read; /* the most bytes one read command to the disk carries: macOS splits bigger reads (0: no limit known) */
+	/* TRIM: whether the OS sends it to this disk (IOStorageFeatures' Unmap).
+	 * An SSD that never gets it treats every block it has ever written as in
+	 * use, and once its spare blocks run out its writes fall to a few MB/s
+	 * (a WD Blue at 9 MB/s, December 16th, 2026). trim_known false: not
+	 * found out (simulated drives, other systems). */
+	bool trim_known;
+	bool trim;
 	bool simulated;
 } devstat_info;
 
