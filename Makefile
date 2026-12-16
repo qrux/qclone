@@ -134,7 +134,7 @@ RUN_TESTS = fail=0; for t in $(filter %/copier,$(1)); do QCLONE_BIN=$(B)/qclone 
 .DEFAULT_GOAL := help
 .PHONY: help build test _test binary race demo demo-fixed demo-rescue demo-spinning install release brew-check \
         survey scan mask-study linux-check qachunk-sync qachunk-check ceilings touchid-probe \
-        make-key show-key recover-key key-open-check hash-bench
+        make-key show-key recover-key key-open-check hash-bench watch
 
 help:
 	@grep -E '^## ' $(firstword $(MAKEFILE_LIST)) | sed 's/^## /  /'
@@ -312,6 +312,12 @@ brew-check:
 
 $(B)/qcopied/qcopied: $(ROOT)/tools/qcopied/qcopied.c
 	@mkdir -p $(dir $@) && $(CC) -O2 -g -std=gnu17 -Wall -Wextra -Wshadow $(WERROR) -o $@ $< -lpthread
+
+## watch [EVERY=10]: watch every running qclone for leaks (memory, open files by kind,
+##   threads), a line each EVERY seconds; waits for one to start, stops when none is
+##   left. Counts only, no paths (tools/watch-qclone.sh).
+watch:
+	@cd $(ROOT) && $(LOGGED) tools/watch-qclone.sh $(or $(EVERY),10)
 
 ## qcopied: build build/qcopied/qcopied
 qcopied: $(B)/qcopied/qcopied
