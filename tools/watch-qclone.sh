@@ -39,8 +39,20 @@ say "limits: files per process $(lim kern.maxfilesperproc), files $(lim kern.max
 	"vnodes $(lim kern.maxvnodes), processes per user $(lim kern.maxprocperuid)," \
 	"SysV shm segments $(lim kern.sysv.shmmni), semaphore sets $(lim kern.sysv.semmni)," \
 	"POSIX semaphores $(lim kern.posix.sem.max); launchd's open files $(launchctl limit maxfiles 2>/dev/null | awk '{print $2 "/" $3}')"
+# qpids lists the qclones to watch: installed ones only. A qclone run from a
+# build folder (make test, make release's tests and tarball check) is not
+# the copy being watched, and would end the watch when it exits.
+qpids() {
+	local p exe
+	for p in $(pgrep -x qclone); do
+		exe=$(ps -o comm= -p "$p" 2>/dev/null)
+		case "$exe" in */build/*) continue ;; esac
+		[ -n "$exe" ] && echo "$p"
+	done
+}
+
 say "waiting for qclone to start"
-until pgrep -x qclone >/dev/null; do sleep 2; done
+until [ -n "$(qpids)" ]; do sleep 2; done
 
 hdr() {
 	printf '%-8s %-6s %-9s %7s %7s %5s %4s %4s %4s %3s %4s %3s %4s %6s %4s %4s %9s %9s %6s %5s %9s %8s %4s %6s\n' \
@@ -48,7 +60,7 @@ hdr() {
 }
 hdr
 n=0
-while pids=$(pgrep -x qclone); [ -n "$pids" ]; do
+while pids=$(qpids); [ -n "$pids" ]; do
 	files=$(sysctl -n kern.num_files 2>/dev/null)
 	vnodes=$(sysctl -n kern.num_vnodes 2>/dev/null)
 	sysv=$(ipcs -a 2>/dev/null | awk '/^[mqs] /' | wc -l | tr -d ' ')
