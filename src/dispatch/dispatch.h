@@ -359,6 +359,12 @@ bool dispatch_done(dispatch *d);
  * from read once the bytes are in, before doing anything slow with them).
  * Calling it again before the next read changes nothing. */
 void dispatch_end_read(dispatch *d, int id);
+
+/* dispatch_read_starts restarts worker id's read clock: the caller calls it
+ * once the file is open, just before it reads, so opening the source and
+ * creating the destination's part don't count as the source's read time (a
+ * busy destination was blamed on the source: "a read took 762ms"). */
+void dispatch_read_starts(dispatch *d, int id);
 /* dispatch_set_queue sets Q, and with it the slow lane's ceiling, Q less the
  * reserve, so some slots are always left to explore and probe. A queue of 1
  * has no slow lane. how is "set", "measured" or "default". */

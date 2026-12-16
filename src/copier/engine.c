@@ -6,6 +6,7 @@
  * is written in layout order by one writer (ordered.c). */
 #include "copier/internal.h"
 #include "nocache/nocache.h"
+#include "ui/ui.h"
 
 #include <fcntl.h>
 #include <math.h>
@@ -459,7 +460,17 @@ static int eng_open(copier *e, cp_file *f, qerr *err)
 	pthread_mutex_lock(&f->once_mu);
 	if (!f->once_done) {
 		f->once_done = true;
+		/* Timed on its own: the read's clock starts after this whole open
+		 * (dispatch_read_starts), so a source that stalls opening a file
+		 * is caught here. */
+		int64_t t0 = mono_ns();
 		int sf = open(f->src, O_RDONLY | O_CLOEXEC);
+		int64_t took = mono_ns() - t0;
+		if (took > e->stall_line) {
+			char why[64];
+			snprintf(why, sizeof why, "opening a file took %s", ui_duration(took).s);
+			cp_src_trouble(e, why);
+		}
 		if (sf < 0) {
 			qerr_sys(&f->open_err, errno, "open", f->src);
 			f->open_failed = true;
@@ -555,6 +566,9 @@ static int64_t copy_chunk(void *ctx, stoptok *stop, const dispatch_job *j, dispa
 	}
 	if (j->n == 0)
 		return 0;
+	/* The open above may have created the part on the destination and
+	 * tagged it: the destination's time, not the source's. */
+	dispatch_read_starts(e->d, id);
 	uint8_t *b = dispatch_aligned_buf(buf, (size_t)j->n);
 	int64_t n = 0;
 	int ek = 0;

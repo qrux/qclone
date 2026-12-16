@@ -1075,6 +1075,27 @@ void dispatch_begin_read(dispatch *d, int id, dispatch_region *r, int lane, int6
 
 void dispatch_end_read(dispatch *d, int id) { dispatch_end_read_at(d, id, mono_ns() - d->start); }
 
+/* dispatch_read_starts restarts worker id's read clock now: what the caller
+ * did since begin_read (opening the file, and creating its part on the
+ * destination) wasn't the source answering a read. If that time had already
+ * counted the read as stuck, it no longer does, unless the slow lane counted
+ * it stuck from the start. */
+void dispatch_read_starts(dispatch *d, int id)
+{
+	int64_t now = mono_ns() - d->start;
+	dispatch_slot *s = &d->workers[id];
+	pthread_mutex_lock(&s->mu);
+	if (s->start >= 0) {
+		if (s->stuck && s->lane != DISPATCH_LANE_SLOW) {
+			unstick(d, s->r);
+			s->stuck = false;
+			s->was = false;
+		}
+		s->start = now;
+	}
+	pthread_mutex_unlock(&s->mu);
+}
+
 /* end_read_at notes that worker id's read is over, and reports whether it
  * ever counted as stuck. Calling it again before the next begin_read changes
  * nothing. */
