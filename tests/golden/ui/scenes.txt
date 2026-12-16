@@ -1167,9 +1167,9 @@ qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  
  DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
 
  FILES  31 reads on 4 files
+  [---------->.........]  54.2%    1.3 MB/s         860 MB /   1.9 GB  c.bin
   [------------------->]  98.9%  101.0 kB/s          30 kB /   2.9 MB  a.bin
   [------------------->]  98.8%    6.9 kB/s           3 kB / 265.0 kB  b.bin
-  [---------->.........]  54.2%    1.3 MB/s         860 MB /   1.9 GB  c.bin
   [>...................]   0.0%    wait 20s           3 kB /   3.0 kB  d.bin
 
  ERRORS 2 -> 20261012-141530-qclone-errors.txt
@@ -1663,8 +1663,8 @@ qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  
  DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
 
  FILES  31 reads on 2 files
-  [---------->.........]  50.0%    7.9 kB/s         500 kB /   1.0 MB  f0.bin
   [---------->.........]  50.0%   90.4 kB/s         500 kB /   1.0 MB  f1.bin
+  [---------->.........]  50.0%    7.9 kB/s         500 kB /   1.0 MB  f0.bin
 
  ERRORS 2 -> 20261012-141530-qclone-errors.txt
         last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
@@ -1776,8 +1776,8 @@ qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  
  DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
 
  FILES  31 reads on 2 files
-  [---------->.........]  50.0%   90.4 kB/s         500 kB /   1.0 MB  f0.bin
   [->..................]   5.0%    2.0 MB/s  19,000,000 MB /  20.0 TB  huge.img
+  [---------->.........]  50.0%   90.4 kB/s         500 kB /   1.0 MB  f0.bin
 
  ERRORS 2 -> 20261012-141530-qclone-errors.txt
         last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
@@ -1814,8 +1814,8 @@ qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  
  DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
 
  FILES  31 reads on 2 files
+  [->..................]   5.0%    2.0 MB/s  19,000,000 MB /  20.0 TB  huge.img
   [---------->.........]  50.0%  102.0 kB/s         500 kB /   1.0 MB  f0.bin
-  [->..................]   5.0%    2.0 MB/s  19,000,000 MB /  20.0 TB  huge.img
 
  ERRORS 2 -> 20261012-141530-qclone-errors.txt
         last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
@@ -1852,9 +1852,9 @@ qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  
  DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
 
  FILES  31 reads on 3 files
-  [---------->.........]  50.0%    7.9 kB/s         500 kB /   1.0 MB  f0.bin
+  [->..................]   5.0%    2.0 MB/s  19,000,000 MB /  20.0 TB  huge.img
   [---------->.........]  50.0%   90.4 kB/s         500 kB /   1.0 MB  f1.bin
-  [->..................]   5.0%    2.0 MB/s  19,000,000 MB /  20.0 TB  huge.img
+  [---------->.........]  50.0%    7.9 kB/s         500 kB /   1.0 MB  f0.bin
 
  ERRORS 2 -> 20261012-141530-qclone-errors.txt
         last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
@@ -1891,9 +1891,9 @@ qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  
  DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
 
  FILES  31 reads on 3 files
+  [->..................]   5.0%    2.0 MB/s  19,000,000 MB /  20.0 TB  huge.img
   [---------->.........]  50.0%  102.0 kB/s         500 kB /   1.0 MB  f0.bin
   [---------->.........]  50.0%    8.4 kB/s         500 kB /   1.0 MB  f1.bin
-  [->..................]   5.0%    2.0 MB/s  19,000,000 MB /  20.0 TB  huge.img
 
  ERRORS 2 -> 20261012-141530-qclone-errors.txt
         last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)
@@ -1930,8 +1930,8 @@ qclone 0:01:35  44.9%  10.2 GB of 22.7 GB  1,234 of 5,678 files  7.90 MB/s now  
  DEST   disk0  APPLE SSD AP8192Z, Apple Fabric, SSD   write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
 
  FILES  31 reads on 2 files
-  [---------->.........]  50.0%    starting         500 kB /   1.0 MB  f0.bin
   [->..................]   5.0%    2.0 MB/s  19,000,000 MB /  20.0 TB  huge.img
+  [---------->.........]  50.0%    starting         500 kB /   1.0 MB  f0.bin
 
  ERRORS 2 -> 20261012-141530-qclone-errors.txt
         last: read at byte 4194304 /Volumes/Old/photos/x.jpg: input/output error (3 tries)

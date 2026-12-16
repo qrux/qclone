@@ -68,6 +68,14 @@ static unsigned long long bits(double v)
 static void compare(sbuf *g, const char *name)
 {
 	char *path = xasprintf("%s/tests/golden/ui/%s", t_repo(), name);
+	/* QCLONE_GOLDEN_WRITE=1 rewrites the golden file from this build: for a
+	 * deliberate change to what the screen shows (review the diff). */
+	if (getenv("QCLONE_GOLDEN_WRITE") != NULL) {
+		FILE *w = fopen(path, "w");
+		REQUIRE(w != NULL, "can't write %s", path);
+		fputs(sb_str(g), w);
+		fclose(w);
+	}
 	size_t n;
 	char *want = t_read_file(path, &n);
 	REQUIRE(want != NULL, "can't read %s", path);

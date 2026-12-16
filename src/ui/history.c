@@ -64,6 +64,11 @@ static bool less(const sort_ctx *c, size_t i, size_t j)
 	bool sj = streak_of(c->streak, c->nstreak, status_str(b->show)) >= UI_SINK_AFTER;
 	if (si != sj)
 		return sj;
+	/* Fastest first (Q, December 16th, 2026): the files moving now, not the
+	 * ones nearest done, which can sit at 99% for a long time. */
+	double ri = a->rate_ok ? a->rate : 0, rj = b->rate_ok ? b->rate : 0;
+	if (ri != rj)
+		return ri > rj;
 	double fi = frac_of(a), fj = frac_of(b);
 	if (fi != fj)
 		return fi > fj;

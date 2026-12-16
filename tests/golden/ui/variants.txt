@@ -4496,10 +4496,10 @@ qclone 0:01:35  0.0%  10.2 GB of 0 B  1,234 of 5,678 files  7.90 MB/s now  13.8 
         write 7.90 MB/s, 31 ops/s  queue 0.3  errors 0  retries 0
 
  FILES  31 reads on 5 files, 1 quarantined
+  [>...................]   0.0%    7.1 MB/s           0 kB /   0.0 kB  .../an-old-tape...ng-name.mov
   [--------------------]   100%    starting           0 kB /  25.0 MB  photos/2011/IMG_4401.CR2
   [>...................]   4.0%     wait 5m          24 MB /  25.0 MB  photos/2011/IMG_4400.CR2
   [>...................]   0.0%     wait 2h          25 MB /  25.0 MB  photos/2011/IMG_4402.CR2
-  [>...................]   0.0%    7.1 MB/s           0 kB /   0.0 kB  .../an-old-tape...ng-name.mov
   [>...................]   0.0%    starting          25 MB /  25.0 MB  photos/2011/IMG_4403.CR2
 
  ERRORS 2 -> 20261012-141530-qclone-errors.txt
@@ -4531,7 +4531,7 @@ qclone 0:01:35  0.0%  10.2 GB of 0 B  1,234 of 5,678 files  7.90 MB/s now  13.8 
         write [1m7.90 MB/s[0m, 31 ops/s  queue 0.3[90m  errors 0  retries [0m
 
 [1;36m FILES  [0m31 reads on 5 files[90m, 1 quarantined[0m
-  [90m[[0m[90m----------[0m[90m][0m[90m   100%  [0m[90m  starting[0m[90m           0 kB /  25.0 MB  [0m[90mCR2[0m
+  [90m[[0m[90m>[0m[90m.........[0m[90m][0m[90m   0.0%  [0m[90m  7.1 MB/s[0m[90m           0 kB /   0.0 kB  [0m[90mmov[0m
 [90m  ... and 4 more[0m
 
 [1;36m ERRORS [0m[1;31m2[0m -> [1m20261012-141530-qclone-errors.txt[0m

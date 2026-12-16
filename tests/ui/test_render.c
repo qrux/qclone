@@ -336,7 +336,7 @@ static void order(const ui_frame *f, status_snapshot *s, ui_history *h, char *na
 	strvec_free(&ls);
 }
 
-/* The file list runs furthest along first. Quarantined and parked files are
+/* With no rates (fastest first is tested below), the file list runs furthest along first. Quarantined and parked files are
  * grayed out, a file reading fresh data after being slow is green, and a
  * file quarantined for UI_SINK_AFTER frames in a row goes to the bottom.
  * (Colors: p plain, G gray, g green.) */
@@ -823,4 +823,26 @@ TEST(mode_frames)
 		ui_history_free(h);
 		status_snapshot_free(&s);
 	}
+}
+
+/* Fastest first (Q, December 16th, 2026): a file moving fast goes above one
+ * nearer done that trickles; progress only breaks ties, so files with no rate
+ * yet keep the old order. */
+TEST(file_list_fastest_first)
+{
+	status_snapshot s = fake_snapshot(mono_ns());
+	status_active a[] = {
+	    {.show = "a-99-slow.bin", .size = 100, .done = 99, .rate = 20e3, .rate_ok = true, .reading = true, .age = 60 * NS_S},
+	    {.show = "b-10-fast.bin", .size = 100, .done = 10, .rate = 300e6, .rate_ok = true, .reading = true, .age = 60 * NS_S},
+	    {.show = "c-50-mid.bin", .size = 100, .done = 50, .rate = 5e6, .rate_ok = true, .reading = true, .age = 60 * NS_S},
+	    {.show = "d-90-none.bin", .size = 100, .done = 90, .reading = true, .age = 60 * NS_S},
+	};
+	set_actives(&s, a, QC_LEN(a));
+	ui_history *h = ui_history_new(s.start);
+	ui_frame f = mkframe(120, 60, true, NULL, 0, NULL);
+	char names[16], colors[26];
+	order(&f, &s, h, names, colors);
+	CHECK(strcmp(names, "bcad") == 0, "order %s, want fastest first: bcad", names);
+	ui_history_free(h);
+	status_snapshot_free(&s);
 }
