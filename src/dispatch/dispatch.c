@@ -250,6 +250,11 @@ dispatch *dispatch_new(const dispatch_caller *c, const dispatch_ahead *ahead, di
 		atomic_store(&d->chunk, command_chunk(opt.max_read, &how));
 		atomic_store(&d->chunk_how, how);
 	}
+	d->split_can_hide = true;
+	if (devstat_source_ok(&opt.source_stats)) {
+		devstat_info info = devstat_source_info(&opt.source_stats);
+		d->split_can_hide = dispatch_split_can_hide(info.interconnect);
+	}
 	return d;
 }
 
@@ -323,10 +328,27 @@ void dispatch_count_read(dispatch *d, int64_t n)
  * and as many bytes give or take a fifth (so the traffic is ours), the reads
  * are being cut up, and the chunk shrinks to the size of the ops: the largest
  * power of two at most 1.25 times their average, at least 16 KiB. It only
- * shrinks, and leaves a chunk set by --chunk alone. */
+ * shrinks, and leaves a chunk set by --chunk alone.
+ *
+ * A limit the disk published is left alone too when nothing can sit between
+ * it and the Mac (dispatch_split_can_hide): there the counters can't show a
+ * bridge cutting reads up, only other traffic. On a Mac's internal SSD (Apple
+ * Fabric) the system's own reads, and the metadata reads of opening many
+ * small files, passed the test, and the chunk fell from 256 KiB to 16 KiB for
+ * the rest of the run (a Photos library copy, December 16th, 2026). */
+bool dispatch_split_can_hide(const char *interconnect)
+{
+	if (interconnect == NULL)
+		return true;
+	return strcmp(interconnect, "Apple Fabric") != 0 && strcmp(interconnect, "PCI-Express") != 0 &&
+	       strcmp(interconnect, "PCI") != 0;
+}
+
 static void measure_split(dispatch *d, int64_t now)
 {
 	if (!devstat_source_ok(&d->opt.source_stats) || atomic_load(&d->chunk_how) == HOW_SET)
+		return;
+	if (atomic_load(&d->chunk_how) == HOW_DISK && !d->split_can_hide)
 		return;
 	int64_t at = now - d->start + 1;
 	if (d->split.at != 0 && at - d->split.at < SPLIT_WINDOW)

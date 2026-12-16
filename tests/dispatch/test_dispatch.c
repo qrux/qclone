@@ -699,3 +699,18 @@ TEST(go_duration)
 		CHECK_STR(got, cases[i].want);
 	}
 }
+
+/* A disk that publishes its largest read and sits inside the Mac can't have a
+ * bridge cutting reads up, so the counters' split test is skipped there: on
+ * an internal SSD, other traffic passed it and the chunk fell to 16 KiB. */
+TEST(split_can_hide)
+{
+	CHECK(!dispatch_split_can_hide("Apple Fabric"), "Apple Fabric: no bridge possible");
+	CHECK(!dispatch_split_can_hide("PCI-Express"), "PCI-Express: no bridge possible");
+	CHECK(dispatch_split_can_hide("USB"), "USB: a bridge is possible");
+	CHECK(dispatch_split_can_hide("Thunderbolt"), "Thunderbolt: a bridge is possible");
+	CHECK(dispatch_split_can_hide("SATA"), "SATA: a bridge is possible");
+	CHECK(dispatch_split_can_hide("simulated"), "simulated: as before");
+	CHECK(dispatch_split_can_hide(""), "unknown: as before");
+	CHECK(dispatch_split_can_hide(NULL), "NULL: as before");
+}

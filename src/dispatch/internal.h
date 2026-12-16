@@ -106,6 +106,7 @@ struct dispatch {
 	_Atomic int64_t read_calls; /* reads of the source made (every read_at counted), and their bytes, */
 	_Atomic int64_t read_call_b; /* for measure_split to set against the disk's own counts */
 	split_sample split;          /* measure_split's last sample (tick's own) */
+	bool split_can_hide;         /* a bridge could cut the source's reads (dispatch_split_can_hide) */
 	_Atomic int64_t probed;      /* probes finished */
 	_Atomic int64_t probe_fresh; /* of those, the ones that came back fresh */
 	_Atomic int64_t sweep_from;  /* when the probes' current pass began (ns from start + 1); 0: no probe yet */

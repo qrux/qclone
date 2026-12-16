@@ -335,6 +335,12 @@ void dispatch_free(dispatch *d); /* NULL-safe; files still queued stay the calle
 dispatch_queue *dispatch_get_queue(dispatch *d);
 /* dispatch_chunk is the bytes per read now. */
 int64_t dispatch_chunk(dispatch *d);
+
+/* dispatch_split_can_hide says whether a bridge (USB, Thunderbolt, an
+ * enclosure) could sit between a disk on this interconnect and the Mac and cut
+ * its reads into smaller commands than it publishes: false for a Mac's
+ * internal SSD (Apple Fabric) and PCI-Express, true otherwise or when unknown. */
+bool dispatch_split_can_hide(const char *interconnect);
 /* dispatch_since is how long the dispatcher has run at t (a mono_ns
  * instant). */
 int64_t dispatch_since(dispatch *d, int64_t t);
